@@ -50,6 +50,15 @@
     power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+    left: '<path d="m15 6-6 6 6 6"/>',
+    minus: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+    up: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+    spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+    star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    line: '<path d="M3 12h4l3-6 4 12 3-6h4"/>',
   };
   const icon = (name, cls) => {
     const s = document.createElementNS(NS, "svg");
@@ -101,7 +110,7 @@
 
   /* ---------------------------------------------------------------- Settings */
   // collapsed: sidebar groups folded away (rarely used pages). The group of the open page always shows.
-  let settings = { enabled: true, theme: "dark", privacy: true, collapsed: ["Requests", "More"] };
+  let settings = { enabled: true, theme: "dark", dock: null };
   const mql = matchMedia("(prefers-color-scheme: light)");
   const applyTheme = () => { root.dataset.fxTheme = settings.theme === "system" ? (mql.matches ? "light" : "dark") : settings.theme; };
   const save = (patch) => { Object.assign(settings, patch); try { chrome.storage.local.set(patch); } catch {} };
@@ -111,6 +120,7 @@
     $$(".fx-fold").forEach((d) => d.replaceWith(...$$(":scope > .fx-disclosure-body > :not([data-fx-own])", d)));
     $$("[data-fx-own]").forEach((n) => n.remove());
     $$(".fx-hidden").forEach((n) => n.classList.remove("fx-hidden"));
+    $$("[data-fx-span]").forEach((n) => { n.colSpan = +n.dataset.fxSpan; delete n.dataset.fxSpan; });
     root.classList.remove("fx", "fx-boot");
   }
 
@@ -125,7 +135,7 @@
     chrome.storage.onChanged.addListener((ch) => {
       if (ch.enabled) { location.reload(); return; }
       if (ch.theme) { settings.theme = ch.theme.newValue; applyTheme(); syncPaletteLabels(); }
-      if (ch.privacy) { settings.privacy = ch.privacy.newValue; applyPrivacy(); }
+      if (ch.dock && JSON.stringify(ch.dock.newValue) !== JSON.stringify(settings.dock)) { settings.dock = ch.dock.newValue; buildDock(dockUser); }
     });
     mql.addEventListener("change", () => settings.theme === "system" && applyTheme());
   } catch (e) { bail(e); }
@@ -165,110 +175,313 @@
     page = route ? route[0] : null;
     nav = readNav();
     const user = readUser();
-    buildSide(user);
-    buildTop(route);
+    buildDock(user);
     buildPalette(user);
     document.title = (route ? route[2] : txt($(".m-header-head h5")) || "Flex") + " · Flex+";
 
     const run = ENHANCE[page];
     if (run) run();
+    moveFilters();
     decorate();
     watch();
   }
 
-  function buildSide(user) {
-    const side = h("aside", { id: "fx-side", "data-fx-own": "", "aria-label": "Portal navigation" });
-    const logo = $(".m-brand__logo img");
-    const homeHref = (nav.find((n) => n.key === "home") || {}).href || "/";
-    side.append(h("div", { class: "fx-brand" },
-      logo ? h("img", { src: logo.src, alt: "" }) : null,
-      h("a", { class: "fx-brand-name", href: homeHref, style: { color: "inherit", textDecoration: "none" } }, "Flex", h("span", { text: "+" }))));
-    const search = h("button", { class: "fx-side-search", type: "button", onclick: () => openPalette() }, icon("search"), "Search", kbd());
-    search.style.width = "calc(100% - 16px)";
-    side.append(search);
+  /* ---------------------------------------------------------------- Dock (port of React Bits <Dock />: magnifying icons, labels, open-page dot, hop, context menu) */
+  const DOCK_TOOLS = { search: ["Search", "search"], profile: ["Profile", "user"], settings: ["Settings", "settings"] };
+  const DOCK_DEFAULT = ["home", "marks", "attendance", "search", "profile", "settings"];
+  const DK = { base: 50, peak: 70, distance: 200, thickness: 68, gap: 10, round: 0.5, mass: 0.1, stiffness: 150, damping: 12, edge: 12 };
+  const MENU_R = 10, TAIL = 9, TAIL_HALF = 9, MENU_GAP = 8, MARGIN = 8;
+  let dockUser = null;
 
-    const navEl = h("nav", { class: "fx-nav" });
-    const folded = new Set(Array.isArray(settings.collapsed) ? settings.collapsed : []);
-    for (const g of GROUPS) {
-      const items = nav.filter((n) => n.group === g);
-      if (!items.length) continue;
-      const list = h("div", { class: "fx-group-items", id: "fx-g-" + g.toLowerCase() });
-      for (const it of items) {
-        const a = h("a", { class: "fx-item", href: it.href }, icon(it.icon), h("span", { text: it.label }));
-        if (it.key === page) a.setAttribute("aria-current", "page");
-        list.append(a);
-      }
-      const here = items.some((it) => it.key === page);
-      const grp = h("div", { class: "fx-group" });
-      if (g === "Overview") { grp.append(list); navEl.append(grp); continue; }
-      const open = here || !folded.has(g);
-      const label = h("button", { class: "fx-group-label", type: "button", "aria-expanded": String(open), "aria-controls": list.id },
-        h("span", { text: g }), h("span", { class: "fx-group-count", text: String(items.length) }), icon("chevron", "fx-chev"));
-      label.addEventListener("click", () => {
-        const now = label.getAttribute("aria-expanded") !== "true";
-        label.setAttribute("aria-expanded", String(now));
-        now ? folded.delete(g) : folded.add(g);
-        save({ collapsed: [...folded] });
-      });
-      grp.append(label, list);
-      navEl.append(grp);
-    }
-    side.append(navEl);
-
-    const foot = h("div", { class: "fx-side-foot" });
-    const pop = h("div", { class: "fx-pop", role: "menu", style: { bottom: "52px", left: "8px", right: "8px" } });
-    if (user.password) pop.append(h("a", { href: user.password.href, role: "menuitem" }, icon("password"), "Change password"));
-    pop.append(h("button", { type: "button", role: "menuitem", onclick: () => { toggleTheme(); closePop(); } }, icon("moon"), h("span", { class: "fx-theme-label", text: themeLabel() })));
-    pop.append(h("button", { type: "button", role: "menuitem", onclick: () => turnOff() }, icon("power"), "Use the original portal"));
-    if (user.logout) pop.append(h("hr"), h("a", { href: user.logout.href, role: "menuitem", class: "fx-danger" }, icon("logout"), "Log out"));
-    const btn = h("button", { class: "fx-user", type: "button", "aria-haspopup": "menu", "aria-expanded": "false" },
-      user.photo ? h("img", { class: "fx-avatar", src: user.photo, alt: "", onerror: (e) => e.target.replaceWith(initialAvatar(user.name)) }) : initialAvatar(user.name),
-      h("span", { class: "fx-user-text" }, h("span", { class: "fx-user-name", text: user.name || "Student" }), h("span", { class: "fx-user-sub", text: "Account and settings" })),
-      icon("updown"));
-    const closePop = () => { pop.removeAttribute("data-open"); btn.setAttribute("aria-expanded", "false"); };
-    btn.addEventListener("click", (e) => { e.stopPropagation(); const open = !pop.hasAttribute("data-open"); pop.toggleAttribute("data-open", open); btn.setAttribute("aria-expanded", String(open)); });
-    document.addEventListener("click", (e) => { if (!pop.contains(e.target)) closePop(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
-    foot.append(pop, btn);
-    side.append(foot);
-
-    const scrim = h("div", { id: "fx-side-scrim", "data-fx-own": "", onclick: () => toggleSide(false) });
-    document.body.append(side, scrim);
+  function dockKeys() {
+    const have = new Set(nav.map((n) => n.key).concat(Object.keys(DOCK_TOOLS)));
+    const list = (Array.isArray(settings.dock) ? settings.dock : DOCK_DEFAULT).filter((k, i, a) => have.has(k) && a.indexOf(k) === i);
+    if (!list.includes("settings")) list.push("settings"); // the way back to every other setting stays
+    return list;
   }
-  const initialAvatar = (name) => h("span", { class: "fx-avatar fx-avatar-letter", text: (String(name).trim()[0] || "S").toUpperCase() });
-  const toggleSide = (open) => { $("#fx-side").toggleAttribute("data-open", open); $("#fx-side-scrim").toggleAttribute("data-open", open); };
+  function dockItem(key) {
+    if (DOCK_TOOLS[key]) {
+      const [label, ic] = DOCK_TOOLS[key];
+      return { key, label, icon: ic, tool: true, run: (btn) => (key === "search" ? openPalette() : key === "profile" ? openProfile(btn) : openSettings(btn)) };
+    }
+    const n = nav.find((x) => x.key === key);
+    return n && { key, label: n.label, icon: n.icon, href: n.href, active: key === page };
+  }
+
+  function buildDock(user) {
+    dockUser = user;
+    let el = $("#fx-dock");
+    if (!el) { el = h("div", { id: "fx-dock", "data-fx-own": "", role: "toolbar", "aria-label": "Dock" }); document.body.append(el); }
+    el.replaceChildren();
+    const keys = dockKeys();
+    const items = [];
+    keys.forEach((k, i) => {
+      const it = dockItem(k); if (!it) return;
+      const prev = items[items.length - 1];
+      if (prev && !prev.sep && !prev.tool && it.tool) items.push({ sep: true });
+      items.push(it);
+    });
+    const btns = [];
+    for (const it of items) {
+      if (it.sep) { el.append(h("span", { class: "fx-dock-sep", "aria-hidden": "true" })); btns.push(null); continue; }
+      const btn = h(it.href ? "a" : "button", { class: "fx-dock-item", "aria-label": it.label, href: it.href || null, type: it.href ? null : "button", "aria-haspopup": "menu", "data-key": it.key },
+        h("span", { class: "fx-dock-tile" }, h("span", { class: "fx-dock-face" }, icon(it.icon))),
+        it.active ? h("span", { class: "fx-dock-dot", "aria-hidden": "true" }) : null,
+        h("span", { class: "fx-dock-label", "aria-hidden": "true", text: it.label }));
+      if (it.active) btn.setAttribute("aria-current", "page");
+      btn.addEventListener("click", (e) => {
+        if (btn.dataset.skip) { delete btn.dataset.skip; e.preventDefault(); return; }
+        hop(btns.indexOf(btn));
+        if (it.run) { e.preventDefault(); it.run(btn); }
+      });
+      btn.addEventListener("contextmenu", (e) => { e.preventDefault(); dockMenu(btn, it); });
+      // Long press opens the same menu on touch screens.
+      let hold = 0, sx = 0, sy = 0;
+      btn.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse") return;
+        sx = e.clientX; sy = e.clientY;
+        hold = setTimeout(() => { btn.dataset.skip = "1"; dockMenu(btn, it); }, 450);
+      });
+      const cancel = () => clearTimeout(hold);
+      btn.addEventListener("pointerup", cancel); btn.addEventListener("pointercancel", cancel);
+      btn.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) cancel(); });
+      btn.addEventListener("keydown", (e) => {
+        if (e.key === "ContextMenu" || e.key === "ArrowUp" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); dockMenu(btn, it, true); return; }
+        const order = btns.filter(Boolean), at = order.indexOf(btn);
+        const next = e.key === "ArrowLeft" ? order[(at - 1 + order.length) % order.length] : e.key === "ArrowRight" ? order[(at + 1) % order.length] : e.key === "Home" ? order[0] : e.key === "End" ? order[order.length - 1] : null;
+        if (next) { e.preventDefault(); next.focus(); }
+      });
+      btn.addEventListener("focus", () => { if (btn.matches(":focus-visible")) focusIdx(btns.indexOf(btn)); });
+      btn.addEventListener("blur", () => focusIdx(-1));
+      el.append(btn); btns.push(btn);
+    }
+    dockMotion(el, items, btns);
+  }
+
+  // Spring physics, ported as is: each icon's size follows a cos² swell around the pointer.
+  let hop = () => {}, focusIdx = () => {}, holdDock = () => {};
+  function dockMotion(root, items, btns) {
+    if (root.__fxStop) root.__fxStop();
+    const reduce = calm();
+    const motion = new Map(), pointer = { x: 0, inside: false };
+    let focused = -1, held = null, lastFocus = null, lastRest = [], raf = 0, last = 0, fit = 1, alive = true;
+    const measure = () => {
+      const len = items.reduce((s, it) => s + (it.sep ? 1 : DK.base), 0) + DK.gap * Math.max(0, items.length - 1) + DK.thickness - DK.base + DK.peak - DK.base;
+      fit = Math.round(Math.min(1, Math.max(0.4, (document.documentElement.clientWidth - DK.edge * 2) / len)) * 1000) / 1000;
+      const base = DK.base * fit, th = DK.thickness * fit;
+      root.style.setProperty("--dock-base", base + "px"); root.style.setProperty("--dock-thickness", th + "px");
+      root.style.setProperty("--dock-gap", DK.gap * fit + "px"); root.style.setProperty("--dock-pad", (th - base) / 2 + "px");
+      root.style.setProperty("--dock-reach", (DK.peak - DK.base) * fit + "px"); root.style.setProperty("--dock-round", DK.round);
+      motion.forEach((s) => { s.size = base; s.velocity = 0; s.drawn = ""; });
+      wake();
+    };
+    const entry = (i) => { let s = motion.get(i); if (!s) motion.set(i, (s = { size: DK.base * fit, velocity: 0, lift: 0, rise: 0, launch: 0, gravity: 0, hopping: false, drawn: "" })); return s; };
+    const tick = (now) => {
+      raf = 0; if (!alive) return;
+      const dt = Math.min(1 / 30, Math.max(0.001, (now - last) / 1000)); last = now;
+      const base = DK.base * fit, peak = DK.peak * fit, gap = DK.gap * fit, dist = DK.distance * fit;
+      const rect = root.getBoundingClientRect(), center = rect.left + rect.width / 2;
+      const spans = items.map((it) => (it.sep ? 1 : base));
+      let cur = -(spans.reduce((s, x) => s + x, 0) + gap * Math.max(0, spans.length - 1)) / 2;
+      const rest = spans.map((sp) => { const m = cur + sp / 2; cur += sp + gap; return m; });
+      let focus = held !== null ? held : pointer.inside ? pointer.x - center : rest[focused] !== undefined ? rest[focused] : null;
+      lastFocus = focus; lastRest = rest;
+      const steps = Math.max(1, Math.ceil(dt * 240)), hh = dt / steps, k = DK.stiffness / DK.mass, c = DK.damping / DK.mass;
+      let moving = false;
+      items.forEach((it, i) => {
+        const node = btns[i]; if (!node || it.sep) return;
+        const s = entry(i);
+        const reach = focus === null ? 1 : Math.abs(focus - rest[i]) / dist;
+        const target = base + (peak - base) * (reach < 1 ? Math.cos((reach * Math.PI) / 2) ** 2 : 0);
+        if (reduce) { s.size = target; s.velocity = 0; }
+        else for (let n = 0; n < steps; n++) {
+          s.velocity = (s.velocity + hh * k * (target - s.size)) / (1 + hh * c + hh * hh * k);
+          s.size += s.velocity * hh;
+          if (!s.hopping) continue;
+          s.rise -= s.gravity * hh; s.lift += s.rise * hh;
+          if (s.lift > 0) continue;
+          s.lift = 0; s.rise *= -0.36;
+          if (s.rise < s.launch * 0.2) { s.rise = 0; s.hopping = false; node.removeAttribute("data-hop"); }
+        }
+        if (Math.abs(s.velocity) < 0.01 && Math.abs(target - s.size) < 0.01) { s.size = target; s.velocity = 0; } else moving = true;
+        if (s.hopping) moving = true;
+        const size = Math.max(1, s.size), drawn = size.toFixed(2) + " " + s.lift.toFixed(2);
+        if (drawn === s.drawn) return;
+        s.drawn = drawn;
+        node.style.width = size + "px"; node.style.height = size + "px";
+        node.firstChild.style.transform = `translate(0, ${-s.lift}px) scale(${size / base})`;
+      });
+      if (moving) raf = requestAnimationFrame(tick);
+    };
+    const wake = () => { if (raf || !alive) return; last = performance.now(); raf = requestAnimationFrame(tick); };
+    hop = (i) => {
+      const node = btns[i]; if (reduce || !node) return;
+      const s = entry(i); if (s.hopping) return;
+      const ht = s.size * 0.4, T = 0.38;
+      s.gravity = (8 * ht) / (T * T); s.launch = (s.gravity * T) / 2; s.rise = s.launch; s.hopping = true;
+      node.setAttribute("data-hop", ""); wake();
+    };
+    focusIdx = (i) => { focused = i; wake(); };
+    holdDock = (i) => { held = i === null ? null : lastFocus ?? lastRest[i] ?? 0; wake(); };
+    const onMove = (e) => { pointer.x = e.clientX; pointer.inside = true; wake(); };
+    const onLeave = () => { pointer.inside = false; wake(); };
+    root.addEventListener("pointermove", onMove); root.addEventListener("pointerdown", onMove);
+    root.addEventListener("pointerleave", onLeave); root.addEventListener("pointercancel", onLeave);
+    addEventListener("resize", measure);
+    root.__fxStop = () => { alive = false; cancelAnimationFrame(raf); removeEventListener("resize", measure); root.removeEventListener("pointermove", onMove); root.removeEventListener("pointerdown", onMove); root.removeEventListener("pointerleave", onLeave); root.removeEventListener("pointercancel", onLeave); };
+    measure();
+  }
+
+  // Bubble: the dock's menu shape (rounded box with a tail pointing at the icon), frosted glass behind it.
+  const bubblePath = (w, ht, at) => {
+    const r = MENU_R, p = (x, y) => `${(x + TAIL).toFixed(2)} ${(y + TAIL).toFixed(2)}`;
+    const q = (u, v) => p(at - u, ht + v);
+    return [`M ${p(r, 0)}`, `L ${p(w - r, 0)} A ${r} ${r} 0 0 1 ${p(w, r)}`, `L ${p(w, ht - r)} A ${r} ${r} 0 0 1 ${p(w - r, ht)}`,
+      `L ${q(-TAIL_HALF, 0)} L ${q(-TAIL_HALF * 0.18, TAIL * 0.82)} Q ${q(0, TAIL)} ${q(TAIL_HALF * 0.18, TAIL * 0.82)} L ${q(TAIL_HALF, 0)}`,
+      `L ${p(r, ht)} A ${r} ${r} 0 0 1 ${p(0, ht - r)}`, `L ${p(0, r)} A ${r} ${r} 0 0 1 ${p(r, 0)} Z`].join(" ");
+  };
+  let bubbleClose = null;
+  function bubble(btn, body, cls = "") {
+    if (bubbleClose) bubbleClose(true);
+    const idx = Array.from($("#fx-dock").children).indexOf(btn);
+    const list = h("div", { class: "fx-bubble-list " + cls, tabindex: "-1" }, body);
+    const glass = h("div", { class: "fx-bubble-glass" });
+    const path = svgEl("path", { class: "fx-bubble-path" });
+    const shape = svgEl("svg", { class: "fx-bubble-shape", "aria-hidden": "true" }); shape.append(path);
+    const outer = h("div", { class: "fx-bubble", "data-fx-own": "", "data-dock-menu": "", role: "menu" }, h("div", { class: "fx-bubble-shadow" }), glass, shape, list);
+    document.body.append(outer);
+    const place = () => {
+      const r = btn.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top - MENU_GAP;
+      const w = list.offsetWidth, ht = list.offsetHeight, vw = document.documentElement.clientWidth;
+      const left = clamp(x - w / 2, MARGIN, vw - MARGIN - w), top = y - TAIL - ht, at = clamp(x - left, MENU_R + TAIL_HALF, w - MENU_R - TAIL_HALF);
+      const d = bubblePath(w, ht, at);
+      outer.style.left = left + "px"; outer.style.top = top + "px"; outer.style.transformOrigin = `${at}px ${ht + TAIL}px`;
+      glass.style.clipPath = `path('${d}')`; path.setAttribute("d", d);
+    };
+    place();
+    outer.style.visibility = "visible";
+    if (!calm()) outer.animate([{ transform: "scale(.82)" }, { transform: "scale(1)" }], { duration: 340, easing: "cubic-bezier(0.2, 1.25, 0.4, 1)" });
+    outer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+    btn.setAttribute("data-open", ""); btn.setAttribute("aria-expanded", "true");
+    $("#fx-dock").setAttribute("data-menu", ""); holdDock(idx);
+    const away = (e) => { if (!outer.contains(e.target) && !btn.contains(e.target)) close(); };
+    const key = (e) => { if (e.key === "Escape") { e.preventDefault(); close(true); } };
+    const close = (instant) => {
+      if (bubbleClose !== close) return;
+      bubbleClose = null;
+      document.removeEventListener("pointerdown", away, true); document.removeEventListener("keydown", key, true); removeEventListener("resize", onResize);
+      btn.removeAttribute("data-open"); btn.setAttribute("aria-expanded", "false");
+      $("#fx-dock")?.removeAttribute("data-menu"); holdDock(null);
+      if (instant === true || calm()) { outer.remove(); return; }
+      const a = outer.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 0, transform: "scale(.96)" }], { duration: 150, easing: "ease-in", fill: "forwards" });
+      a.onfinish = () => outer.remove();
+    };
+    const onResize = () => close(true);
+    bubbleClose = close;
+    setTimeout(() => { document.addEventListener("pointerdown", away, true); document.addEventListener("keydown", key, true); addEventListener("resize", onResize); }, 0);
+    return { close, place, list };
+  }
+  // Menu rows with the sliding accent highlight.
+  function menuRows(rows, done) {
+    const box = h("div", { class: "fx-menu-rows" });
+    const hl = h("span", { class: "fx-menu-hl" });
+    box.append(hl);
+    const els = [];
+    rows.forEach((r) => {
+      if (r.sep) { box.append(h("span", { class: "fx-menu-sep" })); return; }
+      const b = h("button", { type: "button", class: "fx-menu-row" + (r.danger ? " fx-menu-danger" : ""), role: "menuitem", disabled: r.disabled || null },
+        r.icon ? icon(r.icon) : null, h("span", { text: r.label }));
+      const show = () => { hl.style.transform = `translateY(${b.offsetTop}px)`; hl.style.height = b.offsetHeight + "px"; hl.style.opacity = "1"; box.querySelectorAll(".fx-menu-row").forEach((x) => x.toggleAttribute("data-hl", x === b)); };
+      b.addEventListener("pointerenter", show); b.addEventListener("focus", show);
+      b.addEventListener("click", () => { done(); r.run(); });
+      els.push(b); box.append(b);
+    });
+    box.addEventListener("pointerleave", () => { hl.style.opacity = "0"; els.forEach((x) => x.removeAttribute("data-hl")); });
+    box.addEventListener("keydown", (e) => {
+      const live = els.filter((x) => !x.disabled), at = live.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); live[(at + (e.key === "ArrowDown" ? 1 : -1) + live.length) % live.length]?.focus(); }
+    });
+    return { box, first: () => els.find((x) => !x.disabled) };
+  }
+  function setDock(keys) { save({ dock: keys }); buildDock(dockUser); }
+  function dockMenu(btn, it, keyboard) {
+    const keys = dockKeys(), at = keys.indexOf(it.key);
+    const move = (d) => { const k = keys.slice(); [k[at], k[at + d]] = [k[at + d], k[at]]; setDock(k); };
+    const rows = [
+      ...(it.href ? [{ label: "Open", icon: "arrow", run: () => (location.href = it.href) }, { sep: true }] : []),
+      { label: "Move left", icon: "left", disabled: at <= 0, run: () => move(-1) },
+      { label: "Move right", icon: "chevron", disabled: at >= keys.length - 1, run: () => move(1) },
+      ...(it.key !== "settings" ? [{ sep: true }, { label: "Remove from Dock", icon: "minus", danger: true, run: () => setDock(keys.filter((k) => k !== it.key)) }] : []),
+    ];
+    let b;
+    const m = menuRows(rows, () => b.close());
+    b = bubble(btn, m.box);
+    if (keyboard) m.first()?.focus(); else b.list.focus({ preventScroll: true });
+  }
+  function openProfile(btn) {
+    const u = dockUser || {};
+    const rows = [
+      ...(u.password ? [{ label: "Change password", icon: "password", run: () => (location.href = u.password.href) }] : []),
+      ...(u.logout ? [{ label: "Log out", icon: "logout", danger: true, run: () => (location.href = u.logout.href) }] : []),
+    ];
+    let b;
+    const m = menuRows(rows, () => b.close());
+    const head = h("div", { class: "fx-bubble-user" }, avatar(u, "fx-bubble-avatar"), h("span", { class: "fx-bubble-name", text: u.name || "Student" }));
+    b = bubble(btn, [head, rows.length ? h("span", { class: "fx-menu-sep" }) : null, m.box], "fx-bubble-profile");
+  }
+  function openSettings(btn) {
+    const seg = h("div", { class: "fx-theme-seg", role: "radiogroup", "aria-label": "Theme" });
+    const paintSeg = () => seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x.dataset.v === (settings.theme || "dark"))));
+    for (const [v, l] of [["dark", "Dark"], ["light", "Light"], ["system", "Auto"]])
+      seg.append(h("button", { type: "button", role: "radio", "data-v": v, onclick: () => { save({ theme: v }); applyTheme(); syncPaletteLabels(); paintSeg(); } }, l));
+    paintSeg();
+    const all = [...nav.map((n) => [n.key, n.label, n.icon]), ...Object.entries(DOCK_TOOLS).map(([k, [l, ic]]) => [k, l, ic])];
+    const pins = h("div", { class: "fx-pins" });
+    const paintPins = () => {
+      const keys = dockKeys();
+      pins.replaceChildren(...all.map(([k, l, ic]) => {
+        const on = keys.includes(k), locked = k === "settings";
+        return h("button", { type: "button", class: "fx-pin", role: "switch", "aria-checked": String(on), disabled: locked || null, title: l,
+          onclick: () => { const cur = dockKeys(); setDock(on ? cur.filter((x) => x !== k) : [...cur.filter((x) => !DOCK_TOOLS[x]), ...(DOCK_TOOLS[k] ? [] : [k]), ...cur.filter((x) => DOCK_TOOLS[x]), ...(DOCK_TOOLS[k] ? [k] : [])]); openSettings($('#fx-dock [data-key="settings"]')); } },
+          icon(ic), h("span", { text: l }));
+      }));
+    };
+    paintPins();
+    const body = [
+      h("div", { class: "fx-set-row" }, h("span", { class: "fx-set-label", text: "Theme" }), seg),
+      h("span", { class: "fx-menu-sep" }),
+      h("div", { class: "fx-set-label fx-set-head", text: "Dock" }), pins,
+      h("span", { class: "fx-menu-sep" }),
+      h("button", { type: "button", class: "fx-menu-row fx-set-off", onclick: () => turnOff() }, icon("power"), h("span", { text: "Original portal" })),
+    ];
+    bubble(btn, body, "fx-bubble-settings");
+  }
+  const avatar = (u, cls) => (u.photo ? h("img", { class: cls, src: u.photo, alt: "", onerror: (e) => e.target.replaceWith(initialAvatar(u.name, cls)) }) : initialAvatar(u.name, cls));
+  const initialAvatar = (name, cls = "") => h("span", { class: "fx-avatar-letter " + cls, text: (String(name || "").trim().split(/\s+/).find((p) => !/^(muhammad|mohammad|m\.?|syed)$/i.test(p)) || "S")[0].toUpperCase() });
   const kbd = () => h("span", { class: "fx-kbd", text: /Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K" });
 
-  function buildTop(route) {
-    const top = h("header", { id: "fx-top", "data-fx-own": "" });
-    top.append(h("button", { class: "btn fx-btn-ghost fx-icon-btn fx-menu-btn", type: "button", "aria-label": "Open navigation", onclick: () => toggleSide(true) }, icon("menu")));
-    const label = route ? route[2] : txt($(".m-header-head h5")) || "Flex";
-    const crumbs = h("div", { class: "fx-crumbs" });
-    if (route && route[3] !== "Overview") crumbs.append(h("span", { class: "fx-root", text: route[3] }), icon("chevron", "fx-root"));
-    crumbs.append(h("span", { class: "fx-here", text: label }));
-    const end = h("div", { class: "fx-top-end" });
-    // Semester pickers: move forms that only hold auto-submitting selects into the title bar.
+  // Semester pickers: forms that only hold auto-submitting selects move under the page title.
+  function moveFilters() {
+    const slot = $(".fx-banner-text", content) || $(".fx-hero-main", content);
     for (const form of $$("form", content)) {
+      if (form.closest("[data-fx-own]")) continue;
       const controls = $$("select, input:not([type=hidden]), textarea, button", form);
       const selects = controls.filter((c) => c.tagName === "SELECT");
       if (selects.length && selects.length === controls.length && selects.length <= 3 && selects.every((s) => /submit|location|href/i.test(s.getAttribute("onchange") || "") || s.form === form)) {
         selects.forEach((s) => s.setAttribute("aria-label", s.id === "SemId" ? "Semester" : "Filter"));
-        end.append(form);
+        form.classList.add("fx-filter");
+        if (slot) slot.append(form); else content.prepend(form);
       }
     }
-    end.append(h("button", { class: "btn fx-btn-ghost fx-search-btn", type: "button", onclick: () => openPalette(), "aria-label": "Search pages" }, icon("search"), h("span", { text: "Search" }), kbd()));
-    top.append(crumbs, end);
-    $(".m-wrapper").prepend(top);
   }
-
   function pageHead(title, sub, plain) {
     const head = h("header", { class: "fx-banner fx-rise" + (plain ? " fx-banner-plain" : ""), "data-fx-own": "" },
-      h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: title }), sub ? h("div", { class: "fx-page-sub", text: sub }) : null),
+      h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: title })),
       h("div", { class: "fx-banner-aside" }));
     content.prepend(head);
     return head;
   }
-  const setSub = (head, s) => { let el = $(".fx-page-sub", head); if (!el) { el = h("div", { class: "fx-page-sub" }); head.firstChild.append(el); } el.textContent = s; };
+  const setSub = () => {}; // page subtitles were cut: the key number sits beside the title
   const labelOf = (key) => (PAGES.find((p) => p[0] === key) || [])[2];
 
   /* ---------------------------------------------------------------- Palette */
@@ -290,7 +503,6 @@
     const commands = () => [
       ...nav.map((n) => ({ group: "Pages", label: n.label, icon: n.icon, run: () => (location.href = n.href), current: n.key === page })),
       { group: "Commands", label: themeLabel(), icon: root.dataset.fxTheme === "light" ? "moon" : "sun", run: toggleTheme },
-      { group: "Commands", label: settings.privacy ? "Show personal details" : "Blur personal details", icon: settings.privacy ? "eye" : "eyeoff", run: () => { save({ privacy: !settings.privacy }); applyPrivacy(); } },
       { group: "Commands", label: "Use the original portal", icon: "power", run: turnOff },
       ...(user.password ? [{ group: "Account", label: "Change password", icon: "password", run: () => (location.href = user.password.href) }] : []),
       ...(user.logout ? [{ group: "Account", label: "Log out", icon: "logout", run: () => (location.href = user.logout.href) }] : []),
@@ -532,7 +744,7 @@
   function fold(node, title, meta, open = false) {
     const body = h("div", { class: "fx-disclosure-body fx-fold-body" });
     const det = h("details", { class: "fx-disclosure fx-fold" },
-      h("summary", { "data-fx-own": "" }, icon("chevron", "fx-chev"), h("span", { class: "fx-sum-title", text: title }), meta ? h("span", { class: "fx-sum-meta", text: meta }) : null), body);
+      h("summary", { "data-fx-own": "" }, icon("chevron", "fx-chev"), h("span", { class: "fx-sum-title", text: title })), body);
     node.before(det); body.append(node); det.open = open;
     return det;
   }
@@ -577,18 +789,133 @@
     tbody.append(h("tr", { class: "fx-calc", "data-fx-own": "", title: "Worked out by Flex+ from the graded items above" }, cells.map((c) => h("td", { class: "text-center fx-num", text: c }))));
   }
 
+  /* ---------------------------------------------------------------- Grade summary kept on this device for the Home card */
+  // Holds numbers only (GPAs, course codes, percentages, credits). Never leaves chrome.storage.local.
+  function loadStats(cb) { try { chrome.storage.local.get({ stats: {} }, (r) => cb((r && r.stats) || {})); } catch { cb({}); } }
+  function saveStats(fn) { try { chrome.storage.local.get({ stats: {} }, (r) => { const old = (r && r.stats) || {}; chrome.storage.local.set({ stats: Object.assign({}, old, fn(old)) }); }); } catch {} }
+  const semId = () => { const u = new URLSearchParams(location.search).get("semid"); const s = $("#SemId"); return +(u || (s && s.value) || 0) || 0; };
+  // FAST absolute scale, used only for the estimate.
+  const SCALE = [[90, 4], [86, 4], [82, 3.67], [78, 3.33], [74, 3], [70, 2.67], [66, 2.33], [62, 2], [58, 1.67], [54, 1.33], [50, 1], [0, 0]];
+  const points = (pct) => (SCALE.find(([min]) => pct >= min) || [0, 0])[1];
+  // Each assessment type keeps one colour everywhere, so the bars and the key read at a glance.
+  const catTone = (name) => { const n = String(name).trim(); const i = /assign|home\s*work/i.test(n) ? 1 : /quiz/i.test(n) ? 2 : /sessional[\s-]*(ii|2)$|mid[\s-]*(ii|2)/i.test(n) ? 4 : /sessional|mid/i.test(n) ? 3 : /final/i.test(n) ? 5 : /project/i.test(n) ? 6 : /lab|practical/i.test(n) ? 7 : 8; return "cat" + i; };
+  const isLab = (c) => /^[A-Z]L\d/.test(c.code) || /\blab\b/i.test(c.name);
+  function egpa(st) {
+    const list = ((st.marks || {}).courses || []).filter((c) => c.graded > 0 && isFinite(c.you));
+    if (!list.length) return null;
+    let q = 0, cr = 0;
+    for (const c of list) { const w = (st.credits || {})[c.code] || (isLab(c) ? 1 : 3); q += points(c.you) * w; cr += w; }
+    return { gpa: q / cr, n: list.length };
+  }
+  function badgesOf(st) {
+    const out = [], sems = st.sems || [], last = sems[sems.length - 1], prev = sems[sems.length - 2];
+    const marks = ((st.marks || {}).courses || []).filter((c) => c.graded > 0);
+    const cat = (c, re) => { const x = (c.cats || []).find((k) => re.test(String(k.name).trim())); return x && isFinite(x.pct) ? x.pct : NaN; };
+    const clutch = marks.find((c) => { const a = cat(c, /sessional[\s-]*(i|1)$|^mid/i), b = cat(c, /final/i), b2 = cat(c, /sessional[\s-]*(ii|2)$/i), late = isFinite(b) ? b : b2; return isFinite(a) && isFinite(late) && late - a >= 15; });
+    if (clutch) out.push({ name: "The Clutcher", icon: "bolt", tone: "amber", why: `Finished ${clutch.code || clutch.name} far stronger than it started` });
+    const vs = marks.filter((c) => isFinite(c.cls));
+    if (vs.length >= 2 && vs.every((c) => c.you >= c.cls)) out.push({ name: "Above the Curve", icon: "up", tone: "blue", why: "Ahead of the class average in every course" });
+    const quiz = marks.map((c) => cat(c, /quiz/i)).filter(isFinite);
+    if (quiz.length >= 2 && quiz.reduce((s, v) => s + v, 0) / quiz.length >= 85) out.push({ name: "Quiz Machine", icon: "spark", tone: "violet", why: "85%+ across your quizzes" });
+    if (last && last.sgpa >= 3.5) out.push({ name: "Dean's List", icon: "star", tone: "green", why: `SGPA ${fmt(last.sgpa, 2)} in ${last.term}` });
+    if (last && prev && last.sgpa - prev.sgpa >= 0.2) out.push({ name: "On the Rise", icon: "up", tone: "teal", why: `SGPA up ${fmt(last.sgpa - prev.sgpa, 2)} on the semester before` });
+    const avgOf = (list) => (list.length ? list.reduce((s, v) => s + v, 0) / list.length : NaN);
+    const asg = marks.map((c) => cat(c, /assign/i)).filter(isFinite);
+    if (asg.length >= 2 && avgOf(asg) >= 85) out.push({ name: "Deadline Slayer", icon: "check", tone: "blue", why: `${fmt(avgOf(asg), 0)}% across your assignments` });
+    const labs = marks.filter(isLab).map((c) => c.you).filter(isFinite);
+    if (labs.length && avgOf(labs) >= 85) out.push({ name: "Lab Rat", icon: "spark", tone: "teal", why: `${fmt(avgOf(labs), 0)}% in your labs` });
+    const top = marks.filter((c) => isFinite(c.cls) && c.you - c.cls >= 10)[0];
+    if (top && !out.some((b) => b.name === "Above the Curve")) out.push({ name: "Curve Breaker", icon: "up", tone: "green", why: `${fmt(top.you - top.cls, 0)} points over the class in ${top.code || top.name}` });
+    const att = Object.values(st.att || {}).filter(isFinite);
+    if (att.length >= 3 && att.every((v) => v >= 95)) out.push({ name: "Never Misses", icon: "check", tone: "pink", why: "95%+ attendance in every course" });
+    const recent = sems.slice(-3).map((s) => s.sgpa).filter(isFinite);
+    if (recent.length === 3 && Math.max(...recent) - Math.min(...recent) <= 0.15) out.push({ name: "Steady Hand", icon: "line", tone: "gray", why: "Three semesters within 0.15 of each other" });
+    return out.slice(0, 4);
+  }
+
+  /* ---------------------------------------------------------------- Profile card (port of React Bits <ProfileCard />: tilt, glare, holographic foil) */
+  const PC_SPECTRUM = "repeating-linear-gradient(0deg, hsl(2, 100%, 73%) 5%, hsl(53, 100%, 69%) 10%, hsl(93, 100%, 69%) 15%, hsl(176, 100%, 76%) 20%, hsl(228, 100%, 74%) 25%, hsl(260, 100%, 76%) 30%, hsl(2, 100%, 73%) 35%)";
+  const PC_BARS = "repeating-linear-gradient(-45deg, #0e152e 0%, hsl(180, 10%, 60%) 3.8%, hsl(180, 29%, 66%) 4.5%, hsl(180, 10%, 60%) 5.2%, #0e152e 10%, #0e152e 12%)";
+  const PC_FALLOFF = "radial-gradient(farthest-corner circle at var(--pc-pointer-x) var(--pc-pointer-y), hsla(0, 0%, 0%, 0.1) 12%, hsla(0, 0%, 0%, 0.15) 20%, hsla(0, 0%, 0%, 0.25) 120%)";
+  function profileCard(o) {
+    const layer = (cls, style) => { const e = h("span", { class: "pc-layer " + cls }); if (style) e.style.cssText += style; return e; };
+    const photo = h("div", { class: "pc-photo-wrap" });
+    const fallback = () => photo.replaceChildren(h("span", { class: "pc-photo-fallback", text: initialAvatar(o.name).textContent }));
+    if (o.photo) { const img = h("img", { class: "pc-photo", src: o.photo, alt: o.name || "", draggable: "false" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); }
+    else fallback();
+    const holo = h("span", { class: "pc-layer pc-holo" },
+      h("span", { class: "pc-holo-glow" }), h("span", { class: "pc-holo-shift" }));
+    holo.style.backgroundImage = `${PC_SPECTRUM}, ${PC_BARS}, ${PC_FALLOFF}`;
+    holo.lastChild.style.backgroundImage = `${PC_SPECTRUM}, ${PC_BARS}, ${PC_FALLOFF}`;
+    const tile = h("div", { class: "pc-tile" }, layer("pc-sheen"), holo, photo, layer("pc-scrim"),
+      h("div", { class: "pc-info" }, h("h3", { class: "pc-name", text: o.name || "" }), o.title ? h("p", { class: "pc-title", text: o.title }) : null), layer("pc-tile-rim"));
+    const foot = h("div", { class: "pc-foot" },
+      h("div", { class: "pc-meta" }, o.handle ? h("span", { class: "pc-handle", text: o.handle }) : null, o.status ? h("span", { class: "pc-status" + (o.statusOk ? "" : " warn"), text: o.status }) : null));
+    const stats = h("div", { class: "pc-stats" }, o.stats.map((s) => h(s.href ? "a" : "div", { class: "pc-stat", href: s.href || null, title: s.title || "" }, h("span", { class: "pc-stat-label", text: s.label }), h("b", { class: "pc-stat-value", text: s.value }))));
+    const badges = o.badges.length ? h("div", { class: "pc-badges" }, o.badges.map((b) => h("span", { class: "pc-badge pc-tone-" + b.tone, title: b.why }, icon(b.icon), b.name))) : null;
+    const body = h("div", { class: "pc-body" }, tile, foot, stats, badges, layer("pc-glare"), layer("pc-shade"), layer("pc-rim"));
+    const root = h("div", { class: "pc fx-rise" }, body);
+    pcEngine(root);
+    return root;
+  }
+  function pcEngine(root) {
+    const reduced = calm(), TILT = 12, DEPTH = 8;
+    const x = { p: 0, v: 0, target: 0 }, y = { p: 0, v: 0, target: 0 }, light = { p: 0, target: 0 };
+    let raf = 0, last = 0, slowUntil = 0, touchId = null, size = { width: 340, height: 600 };
+    const write = () => {
+      const angle = reduced ? 0 : TILT, tilt = Math.min(1, Math.hypot(x.p, y.p)), s = root.style;
+      s.setProperty("--pc-light-x", `${((x.p + 1) * 0.5 * size.width).toFixed(1)}px`);
+      s.setProperty("--pc-light-y", `${((y.p + 1) * 0.5 * size.height).toFixed(1)}px`);
+      s.setProperty("--pc-pointer-x", `${((x.p + 1) * 50).toFixed(2)}%`);
+      s.setProperty("--pc-pointer-y", `${((y.p + 1) * 50).toFixed(2)}%`);
+      s.setProperty("--pc-band-x", `${(50 + x.p * 15).toFixed(2)}%`);
+      s.setProperty("--pc-band-y", `${(50 + y.p * 15).toFixed(2)}%`);
+      s.setProperty("--pc-rotate-x", `${(y.p * angle).toFixed(3)}deg`);
+      s.setProperty("--pc-rotate-y", `${(-x.p * angle).toFixed(3)}deg`);
+      s.setProperty("--pc-shift-x", `${(x.p * (reduced ? 0 : DEPTH)).toFixed(2)}px`);
+      s.setProperty("--pc-shift-y", `${(y.p * (reduced ? 0 : DEPTH)).toFixed(2)}px`);
+      s.setProperty("--pc-reach", tilt.toFixed(4));
+      s.setProperty("--pc-tilt", (tilt * light.p).toFixed(4));
+      s.setProperty("--pc-active", light.p.toFixed(4));
+    };
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+      const slow = now < slowUntil, k = slow ? 24 : 120, d = slow ? 9 : 16, steps = Math.max(1, Math.ceil(dt / (1 / 120))), hh = dt / steps;
+      for (let i = 0; i < steps; i++) for (const a of [x, y]) { a.v += (k * (a.target - a.p) - d * a.v) * hh; a.p += a.v * hh; }
+      const tau = light.target > light.p ? 0.18 : slow ? 0.9 : 0.45;
+      light.p += (light.target - light.p) * (1 - Math.exp(-dt / tau));
+      write();
+      const moving = Math.abs(x.target - x.p) > 5e-4 || Math.abs(y.target - y.p) > 5e-4 || Math.abs(x.v) > 5e-4 || Math.abs(y.v) > 5e-4 || Math.abs(light.target - light.p) > 0.002;
+      if (moving) raf = requestAnimationFrame(frame); else { x.p = x.target; y.p = y.target; light.p = light.target; write(); raf = 0; }
+    };
+    const wake = () => { if (raf) return; last = performance.now(); raf = requestAnimationFrame(frame); };
+    const aim = (nx, ny, on = true) => { x.target = clamp(nx, -1, 1); y.target = clamp(ny, -1, 1); light.target = on ? 1 : 0; slowUntil = 0; wake(); };
+    const aimAt = (e) => { const r = root.getBoundingClientRect(); if (!r.width || !r.height) return; aim(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1); };
+    const release = () => aim(0, 0, false);
+    root.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") aimAt(e); });
+    root.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.pointerId === touchId) aimAt(e); });
+    root.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") release(); });
+    root.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; touchId = e.pointerId; aimAt(e); });
+    const up = (e) => { if (e.pointerId !== touchId) return; touchId = null; release(); };
+    root.addEventListener("pointerup", up); root.addEventListener("pointercancel", up);
+    new ResizeObserver(() => { size = { width: root.offsetWidth, height: root.offsetHeight }; write(); }).observe(root);
+    // Intro: catches the light once as it appears, then settles.
+    if (!reduced) { x.p = 0.62; y.p = -0.55; light.p = 1; slowUntil = performance.now() + 1400; write(); setTimeout(wake, 250); } else write();
+  }
+
   /* ---------------------------------------------------------------- Page enhancers */
   const ENHANCE = {
     home() {
-      const uni = portletByTitle(/university/i), cal = portletByTitle(/calendar/i), per = portletByTitle(/personal/i),
-        con = portletByTitle(/contact/i), fam = portletByTitle(/family/i);
+      const uni = portletByTitle(/university/i), cal = portletByTitle(/calendar/i), per = portletByTitle(/personal/i);
       const uniPairs = uni ? pairs(uni) : [], perPairs = per ? pairs(per) : [], calPairs = cal ? pairs(cal) : [];
-      const fullName = (perPairs.find((p) => /^name$/i.test(p.k)) || {}).v || readUser().name || "";
+      const user = readUser();
+      const fullName = (perPairs.find((p) => /^name$/i.test(p.k)) || {}).v || user.name || "";
       const PREFIX = /^(muhammad|mohammad|muhammed|mohammed|mohd|m\.?|syed|sayed|hafiz|rana|malik|ch\.?|chaudhry|mian|sheikh)$/i;
       const parts = fullName.split(/\s+/).filter(Boolean);
       const first = parts.find((p) => !PREFIX.test(p)) || parts[0] || "";
       const hr = new Date().getHours();
       const greet = hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
+      const get = (re) => (uniPairs.find((p) => re.test(p.k)) || {}).v || "";
 
       const t0 = today();
       const events = calPairs.map((p) => {
@@ -602,42 +929,25 @@
         return { name: p.k, state, when, start, end };
       });
       const classes = events.find((e) => /class/i.test(e.name) && e.end && e.end > e.start);
-
-      // Hero (limb material) with the semester ring
-      const facts = h("div", { class: "fx-hero-facts" });
-      for (const p of uniPairs) {
-        if (/status/i.test(p.k)) facts.append(h("span", { class: "fx-fact" }, h("span", { class: "fx-status " + (/current|active|regular/i.test(p.v) ? "success" : "warning"), text: p.v || p.k })));
-        else if (p.v) facts.append(h("span", { class: "fx-fact" }, p.k, h("b", { text: p.v })));
-      }
-      let week = null, sub = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+      let week = null;
       if (classes) {
         const total = Math.max(1, Math.ceil(days(classes.start, classes.end) / 7));
         const wk = clamp(Math.floor(days(classes.start, t0) / 7) + 1, 0, total);
         const pct = clamp((100 * days(classes.start, t0)) / Math.max(1, days(classes.start, classes.end)));
-        if (classes.state === "now") week = { pct, label: String(wk), title: `Week ${wk} of ${total}`, sub: `Classes end ${shortDate(classes.end)}` };
-        else if (classes.state === "soon") week = { pct: 0, label: "0", title: "Before classes", sub: `Classes start ${shortDate(classes.start)}` };
-        else week = { pct: 100, label: String(total), title: "Semester done", sub: `Classes ended ${shortDate(classes.end)}` };
+        if (classes.state === "now") week = { pct, label: String(wk), title: `Week ${wk} of ${total}`, sub: `Ends ${shortDate(classes.end)}` };
+        else if (classes.state === "soon") week = { pct: 0, label: "0", title: "Before classes", sub: `Starts ${shortDate(classes.start)}` };
+        else week = { pct: 100, label: String(total), title: "Semester done", sub: `Ended ${shortDate(classes.end)}` };
       }
-      // Accent card: the only imagery on the page, holding the semester ring.
-      const weekCard = week ? h("div", { class: "fx-accent fx-week", style: { "--fx-img": "var(--fx-img-water)" } },
-        h("div", { class: "fx-float" }, ring(week.pct, { size: 56, stroke: 5, label: week.label, fs: 17 }),
-          h("span", { class: "fx-float-text" }, h("b", { text: week.title }), h("span", { text: week.sub })))) : null;
-      const hero = h("section", { class: "fx-hero fx-rise", "data-fx-own": "" },
-        h("div", { class: "fx-hero-main" }, h("h1", { class: "fx-hero-greet", text: first ? `${greet}, ${first}` : greet }), h("div", { class: "fx-hero-sub", text: sub }), uniPairs.length ? facts : null),
-        weekCard);
-      content.prepend(hero);
-      let anchor = hero;
 
-      // Shortcut tiles, each with a small gradient image
-      const TILES = { attendance: ["Trend and every course", "aqua"], marks: ["You against the class", "peach"], transcript: ["CGPA and grade mix", "sun"], gradereport: ["Your degree map", "violet"] };
-      const tiles = h("div", { class: "fx-tiles", "data-fx-own": "" });
-      ["attendance", "marks", "transcript", "gradereport"].forEach((k, i) => {
-        const n = nav.find((x) => x.key === k); if (!n) return;
-        tiles.append(h("a", { class: "fx-tile fx-rise", href: n.href, style: { "--i": i + 1, "--fx-img": `var(--fx-img-${TILES[k][1]})` } },
-          h("span", { class: "fx-tile-art" }, h("span", { class: "fx-tile-icon" }, icon(n.icon))),
-          h("span", { class: "fx-tile-text" }, h("span", { class: "fx-tile-title", text: n.label }), h("span", { class: "fx-tile-sub", text: TILES[k][0] })), icon("arrow", "fx-arrow")));
-      });
-      if (tiles.childElementCount) { after(anchor, tiles); anchor = tiles; }
+      const head = h("header", { class: "fx-banner fx-rise", "data-fx-own": "" }, h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: first ? `${greet}, ${first}` : greet })));
+      const cardSlot = h("div", { class: "fx-home-card" });
+      const side = h("div", { class: "fx-home-side" });
+      const grid = h("section", { class: "fx-home", "data-fx-own": "" }, cardSlot, side);
+      content.prepend(head); head.after(grid);
+
+      if (week) side.append(h("div", { class: "fx-accent fx-week fx-rise", style: { "--fx-img": "var(--fx-img-water)", "--i": 1 } },
+        h("div", { class: "fx-float" }, ring(week.pct, { size: 56, stroke: 5, label: week.label, fs: 17 }),
+          h("span", { class: "fx-float-text" }, h("b", { text: week.title }), h("span", { text: week.sub })))));
 
       // Calendar as a timeline
       const dated = events.filter((e) => e.start), undated = events.filter((e) => !e.start);
@@ -660,39 +970,31 @@
           if (t0 >= lo && t0 <= hi) rowsBox.append(h("div", { class: "fx-gantt-today", style: { "--x": pos(t0) } }, h("span", { text: "Today" })));
         }
         if (undated.length) body.append(h("div", { class: "fx-gantt-notes" }, undated.map((e) => h("span", { class: "fx-tag" }, `${e.name}: `, h("span", { style: { color: "var(--foreground)", marginLeft: "4px" }, text: e.when })))));
-        const c = card("Academic calendar", legend([["fx-l-now", "Open"], ["fx-l-soon", "Upcoming"], ["fx-l-past", "Ended"]]), body, "fx-glow");
-        c.style.setProperty("--i", 5);
-        after(anchor, c); anchor = c;
+        const c = card("Calendar", legend([["fx-l-now", "Open"], ["fx-l-soon", "Upcoming"], ["fx-l-past", "Ended"]]), body);
+        c.style.setProperty("--i", 2);
+        side.append(c);
       }
 
-      // Personal details: folded and blurred by default
-      if (per || con || fam) {
-        const kv = h("div", { class: "fx-kv", "data-fx-own": "" });
-        const SENS = /cnic|mobile|phone|email|address|dob|birth|postal|blood/i;
-        const addPairs = (title, list) => {
-          if (!list.length) return;
-          kv.append(h("div", { class: "fx-kv-group", text: title }));
-          for (const p of list) kv.append(h("div", { class: "fx-kv-item" }, h("span", { class: "fx-kv-k", text: p.k }), h("span", { class: "fx-kv-v" + (SENS.test(p.k) ? " fx-sensitive" : ""), text: p.v })));
-        };
-        addPairs("Personal", perPairs.filter((p) => !/^name$/i.test(p.k)));
-        if (con) for (const col of $$(".m-portlet__body .row > [class*='col-']", con)) {
-          const title = txt($("h5, h4, strong", col)).replace(/:\s*$/, "") || "Contact";
-          addPairs(/address$/i.test(title) ? title : `${title} address`, pairs(col));
-        }
-        const body = h("div", { class: "fx-disclosure-body" }, kv);
-        if (fam) { fam.classList.add("fx-family"); body.append(h("div", { class: "fx-kv-group", "data-fx-own": "", style: { margin: "18px 0 6px" }, text: "Family" }), fam); }
-        const eyeBtn = h("button", { class: "btn fx-btn-xs fx-btn-ghost", type: "button" });
-        const setEye = () => { eyeBtn.replaceChildren(icon(settings.privacy ? "eye" : "eyeoff"), settings.privacy ? "Show" : "Blur"); };
-        eyeBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); save({ privacy: !settings.privacy }); applyPrivacy(); setEye(); });
-        setEye();
-        const det = h("details", { class: "fx-disclosure fx-personal fx-fold fx-rise", style: { "--i": 6 } },
-          h("summary", { "data-fx-own": "" }, icon("chevron", "fx-chev"), h("span", { class: "fx-sum-title", text: "Personal details" }),
-            h("span", { class: "fx-sum-meta" }, h("span", { text: "Contact, address, family" }), eyeBtn)), body);
-        after(anchor, det);
-        [uni, cal, per, con].forEach((p) => p && p.classList.add("fx-hidden"));
-        applyPrivacy();
-      } else [uni, cal].forEach((p) => p && p.classList.add("fx-hidden"));
-      $$(".row", content).forEach((r) => { if (!r.closest("[data-fx-own], .fx-fold") && r.children.length && $$(":scope > [class*='col-']", r).every((c) => !c.querySelector(".m-portlet:not(.fx-hidden)") && c.querySelector(".m-portlet"))) r.classList.add("fx-hidden"); });
+      // Every portal box on Home is replaced by the card and the calendar.
+      $$(".m-portlet", content).forEach((p) => { if (!p.closest("[data-fx-own]")) p.classList.add("fx-hidden"); });
+      $$(".row", content).forEach((r) => { if (!r.closest("[data-fx-own]") && r.querySelector(".m-portlet") && !r.querySelector(".m-portlet:not(.fx-hidden)")) r.classList.add("fx-hidden"); });
+
+      loadStats((st) => {
+        const sems = st.sems || [], last = sems[sems.length - 1];
+        const est = egpa(st);
+        const link = (k) => (nav.find((x) => x.key === k) || {}).href;
+        const title = [get(/degree/i), get(/section/i)].filter(Boolean).join(" · ");
+        const status = get(/status/i);
+        cardSlot.append(profileCard({
+          photo: user.photo, name: fullName || user.name, title, handle: get(/roll/i), status: status || "", statusOk: /current|active|regular/i.test(status),
+          stats: [
+            { label: "SGPA", value: last && isFinite(last.sgpa) ? fmt(last.sgpa, 2) : "–", href: link("transcript"), title: last ? last.term : "Open Transcript once to fill this" },
+            { label: "CGPA", value: last && isFinite(last.cgpa) ? fmt(last.cgpa, 2) : "–", href: link("transcript"), title: last ? last.term : "Open Transcript once to fill this" },
+            { label: "EGPA", value: est ? fmt(est.gpa, 2) : "–", href: link("marks"), title: est ? `Estimated from ${est.n} courses so far on the absolute scale` : "Open Marks once to fill this" },
+          ],
+          badges: badgesOf(st),
+        }));
+      });
     },
 
     attendance() {
@@ -715,6 +1017,7 @@
         const marks = recs.map((r) => r.m);
         return { i, ...splitCourse(title), title, pct, marks, recs, a: marks.filter((m) => m === "A").length, l: marks.filter((m) => m === "L").length };
       });
+      if (courses.length) saveStats(() => ({ att: Object.fromEntries(courses.filter((c) => c.code && isFinite(c.pct)).map((c) => [c.code, c.pct])) }));
       const low = courses.filter((c) => c.pct < 80);
       const avg = courses.reduce((s, c) => s + (isFinite(c.pct) ? c.pct : 0), 0) / Math.max(1, courses.length);
       setSub(head, low.length ? `${low.length} of ${courses.length} courses are below the 80% line.` : `All ${courses.length} courses are above the 80% line.`);
@@ -793,6 +1096,9 @@
         grandTotal(pane, useW ? [cp, sum("ce"), sum("ca")] : [sum("rt"), sum("ro"), sum("ra")], sum("cg"));
         return { i, ...splitCourse(txt($("h5", pane))), cats, you, cls, useW, earned: sum("ce"), possible: cp, graded: sum("cg") };
       });
+      const sid = semId();
+      saveStats((old) => (old.marks && old.marks.sid > sid ? {} : { marks: { sid, courses: courses.map((c) => ({ code: c.code, name: c.name, you: c.you, cls: c.cls, graded: c.graded,
+        cats: c.cats.filter((x) => x.cg).map((x) => ({ name: x.name, pct: x.cp ? (100 * x.ce) / x.cp : (100 * x.ro) / x.rt })) })) } }));
       const withData = courses.filter((c) => c.graded > 0);
       const avgYou = withData.reduce((s, c) => s + c.you, 0) / Math.max(1, withData.length);
       const ahead = withData.filter((c) => c.you >= c.cls).length;
@@ -808,12 +1114,12 @@
       courses.forEach((c, k) => {
         const parts = c.cats.filter((x) => x.cg).map((x) => {
           const you = x.cp ? (100 * x.ce) / x.cp : (100 * x.ro) / x.rt, ref = x.cp ? (100 * x.ca) / x.cp : (100 * x.ra) / x.rt;
-          return { name: x.name, w: x.cp || x.rt, pct: you, tone: you >= ref ? "ok" : "mid", text: x.cp ? `${fmt(x.ce, 1)}/${fmt(x.cp, 1)}` : `${fmt(x.ro, 0)}/${fmt(x.rt, 0)}`, title: `${x.name}: you ${fmt(you, 0)}%, class ${fmt(ref, 0)}%` };
+          return { name: x.name, w: x.cp || x.rt, pct: you, tone: catTone(x.name), text: x.cp ? `${fmt(x.ce, 1)}/${fmt(x.cp, 1)}` : `${fmt(x.ro, 0)}/${fmt(x.rt, 0)}`, title: `${x.name}: you ${fmt(you, 0)}%, class ${fmt(ref, 0)}%` };
         });
         grid.append(h("button", { class: "fx-course fx-course-marks fx-rise", type: "button", style: { "--i": k }, onclick: () => open(c.i) },
           h("span", { class: "fx-course-top" }, ring(c.you, { size: 48, stroke: 5, tone: c.graded ? (c.you >= c.cls ? "ok" : "mid") : "none", label: c.graded ? fmt(c.you, 0) : "–", fs: 13 }),
             h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name }),
-              h("span", { class: "fx-course-meta", text: c.graded ? (c.useW ? `${fmt(c.earned, 1)} of ${fmt(c.possible, 1)} weighted marks so far` : "Not weighted yet") : "Nothing graded yet" }))),
+              h("span", { class: "fx-course-meta", text: c.graded ? (c.useW ? `${fmt(c.earned, 1)} / ${fmt(c.possible, 1)}` : "") : "Nothing graded yet" }))),
           parts.length ? segbar(parts) : null,
           parts.length ? h("span", { class: "fx-parts" }, parts.map((p) => h("span", { class: `fx-part fx-tone-${p.tone}`, title: p.title }, h("i"), h("span", { class: "fx-part-name", text: p.name }), h("span", { class: "fx-part-val", text: p.text })))) : null));
       });
@@ -830,12 +1136,13 @@
       if (!portlet) { setSub(head, meta.map((p) => `${p.k} ${p.v}`).join(" · ")); return; }
       portlet.classList.add("fx-transcript");
       const blocks = $$(".m-section__content > .row > [class*='col-']", portlet).filter((b) => $("table", b));
-      const grades = {};
+      const grades = {}, credits = {};
       const sems = blocks.map((b) => {
         const hdr = $(".row", b), term = txt($("h5, h4", b)), table = $("table", b);
         const s = {}; for (const sp of $$("span", hdr || b)) { const m = txt(sp).match(/^([A-Za-z. ]+):\s*([\d.]+)$/); if (m) s[m[1].replace(/[^a-z]/gi, "").toLowerCase()] = parseFloat(m[2]); }
         if (hdr) hdr.classList.add("fx-hidden");
-        const gi = colIndex(table, /^grade$/i), ci = colIndex(table, /^code$/i);
+        const gi = colIndex(table, /^grade$/i), ci = colIndex(table, /^code$/i), cri = colIndex(table, /^(cr|crd|credit)/i);
+        for (const tr of rowsOf(table)) { const k = ci >= 0 && tr.cells[ci] ? txt(tr.cells[ci]) : "", v = cri >= 0 && tr.cells[cri] ? num(txt(tr.cells[cri])) : NaN; if (k && isFinite(v)) credits[k] = v; }
         let n = 0;
         for (const tr of rowsOf(table)) {
           const tds = tr.cells; n++;
@@ -855,6 +1162,7 @@
       });
       $$(".fx-transcript .fx-sem-col").forEach((c) => $(".fx-fold", c) && c.classList.add("fx-sem-col-folded"));
       const done = sems.filter((s) => !s.inProgress), last = done[done.length - 1];
+      saveStats((old) => ({ sems: done.map((x) => ({ term: x.term, sgpa: x.sgpa, cgpa: x.cgpa })), credits: Object.assign({}, old.credits, credits) }));
       setSub(head, last ? `${last.crernd ?? "–"} credits earned over ${done.length} semester${done.length === 1 ? "" : "s"}. ${meta.filter((p) => /roll|batch/i.test(p.k)).map((p) => `${p.k} ${p.v}`).join(" · ")}` : "No graded semester yet.");
       if (last) aside(head).append(ring((100 * last.cgpa) / 4, { size: 104, stroke: 9, label: fmt(last.cgpa, 2), sub: "CGPA" }));
       const row = h("div", { class: "fx-split", "data-fx-own": "" });
@@ -863,10 +1171,9 @@
       const ORDER = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "F"];
       const present = ORDER.filter((g) => grades[g]);
       if (present.length) {
-        // Grade mix as a donut: one blue, brighter for higher letters; F stays red.
-        const LADDER = { "A+": "white 40%", A: "white 22%", "A-": "white 0%", "B+": "var(--surface-strong) 22%", B: "var(--surface-strong) 36%", "B-": "var(--surface-strong) 48%",
-          "C+": "var(--surface-strong) 58%", C: "var(--surface-strong) 66%", "C-": "var(--surface-strong) 73%", "D+": "var(--surface-strong) 79%", D: "var(--surface-strong) 84%" };
-        const shade = (g) => (/^F/.test(g) ? "var(--danger)" : `color-mix(in oklab, var(--accent), ${LADDER[g] || "var(--surface-strong) 50%"})`);
+        // Grade mix as a donut: one hue per letter (A green, B blue, C amber, D orange, F red), lighter for +, deeper for -.
+        const HUE = { A: "var(--cat-5)", B: "var(--cat-1)", C: "var(--cat-3)", D: "var(--cat-9)", F: "var(--danger)" };
+        const shade = (g) => { const base = HUE[g[0]] || "var(--text-muted)"; return g[1] === "+" ? `color-mix(in oklab, ${base}, white 28%)` : g[1] === "-" ? `color-mix(in oklab, ${base}, black 28%)` : base; };
         const total = present.reduce((s, g) => s + grades[g], 0);
         const segs = present.map((g) => ({ value: grades[g], color: shade(g), label: g }));
         row.append(card("Grade mix", null, h("div", { class: "fx-card-body fx-donut-row" }, donut(segs, { size: 148, stroke: 16, label: total, sub: "courses" }),
@@ -884,14 +1191,14 @@
       if (!portlet) return;
       portlet.classList.add("fx-studyplan");
       const now = termNow().toLowerCase();
-      const sems = [];
+      const sems = [], planCredits = {};
       for (const col of $$(".m-section__content > .row > [class*='col-']", portlet).filter((c) => $("table", c))) {
         const t = $("table", col), h4 = $("h4", col);
         const ci = colIndex(t, /crd|credit/i), ti = colIndex(t, /type/i), ki = colIndex(t, /code/i);
         let cr = 0, n = 0;
         for (const tr of rowsOf(t)) {
           const tds = tr.cells; n++;
-          if (ci >= 0 && tds[ci]) { const v = num(txt(tds[ci])); if (isFinite(v)) cr += v; tds[ci].classList.add("fx-num"); }
+          if (ci >= 0 && tds[ci]) { const v = num(txt(tds[ci])); if (isFinite(v)) { cr += v; if (ki >= 0 && tds[ki]) planCredits[txt(tds[ki])] = v; } tds[ci].classList.add("fx-num"); }
           if (ki >= 0 && tds[ki]) tds[ki].classList.add("fx-code");
           if (ti >= 0 && tds[ti] && !tds[ti].dataset.fxDone) { tds[ti].dataset.fxDone = "1"; const v = txt(tds[ti]); if (v && !/^core$/i.test(v)) tds[ti].replaceChildren(h("span", { class: "fx-tag", text: v })); else tds[ti].style.color = "var(--text-muted)"; }
         }
@@ -903,6 +1210,7 @@
         col.classList.add("fx-sem-col");
         sems.push({ label, term, cr, current, det });
       }
+      saveStats((old) => ({ credits: Object.assign({}, planCredits, old.credits) }));
       const ci = sems.findIndex((s) => s.current);
       const total = sems.reduce((s, x) => s + x.cr, 0);
       setSub(head, `${sems.length} semesters, ${total} credits${ci >= 0 ? `. You are in semester ${ci + 1}, ${sems[ci].term}.` : "."}`);
@@ -1000,26 +1308,28 @@
 
     fees() {
       const head = pageHead("Fee details");
-      const box = $("#sample_StdFeeDetail") || $$("[id^='rowStdDetailHeader_']")[0]?.parentElement;
-      if (!box) return;
-      box.classList.add("fx-fee-rows");
-      const labels = $$("[id^='rowStdDetailHeaderRow_'] b", box).map((b) => txt(b).toLowerCase());
-      const sem = $$("[id^='rowStdDetailHeader_']", box).filter((r) => /^rowStdDetailHeader_\d+$/.test(r.id)).map((r) => {
-        const vals = $$(".col-lg-1 p", r).map((p) => num(txt(p)));
-        const o = { term: txt($("label", r)) }; labels.forEach((l, i) => (o[l] = vals[i]));
-        return o;
-      });
-      $$("[id^='BtnhideshowInternal']", box).forEach((b) => { b.setAttribute("aria-label", "Show breakdown"); b.classList.add("fx-expander"); });
-      if (!sem.length) return;
-      const sum = (k) => sem.reduce((s, x) => s + (isFinite(x[k]) ? x[k] : 0), 0);
-      const due = sum("due"), paid = sum("collection"), bal = sum("balance");
-      setSub(head, `Rs ${fmt(paid)} paid across ${sem.length} semester${sem.length === 1 ? "" : "s"}. ${bal > 0 ? `Rs ${fmt(bal)} outstanding.` : "Nothing outstanding."}`);
-      aside(head).append(ring(due ? (100 * paid) / due : 100, { size: 104, stroke: 9, tone: bal > 0 ? "mid" : "good", label: fmt(due ? (100 * paid) / due : 100, 0) + "%", sub: "paid" }));
-      const max = Math.max(...sem.map((s) => s.due || 0), 1);
-      const chrono = sem.slice().reverse();
-      head.after(card("Fee by semester", legend([["fx-l-ok", "Paid"], ["fx-l-todo", "Outstanding"]]),
-        vbars(chrono.map((s) => ({ label: s.term, value: (100 * (s.due || 0)) / max, text: `Rs ${fmt((s.due || 0) / 1000, 0)}k`, tone: (s.balance || 0) > 0 ? "mid" : "ok", title: `${s.term}: Rs ${fmt(s.due)} due, Rs ${fmt(s.collection)} paid` }))), "fx-glow"));
-      const port = box.closest(".m-portlet"); if (port) fold(port, "Breakdown and payments", "Per-semester fees, challans, and payment dates");
+      let done = false;
+      const run = () => {
+        const box = $("#sample_StdFeeDetail");
+        if (done || !box || !$("[id^='rowStdDetailHeader_']", box)) return;
+        done = true;
+        box.classList.add("fx-fee-rows");
+        const labels = $$("[id^='rowStdDetailHeaderRow_'] b", box).map((b) => txt(b).toLowerCase());
+        const sem = $$("[id^='rowStdDetailHeader_']", box).filter((r) => /^rowStdDetailHeader_\d+$/.test(r.id)).map((r) => {
+          const vals = $$(".col-lg-1 p", r).map((p) => num(txt(p)));
+          const o = { term: txt($("label", r)) }; labels.forEach((l, i) => (o[l] = vals[i]));
+          return o;
+        });
+        $$("[id^='BtnhideshowInternal']", box).forEach((b) => { b.setAttribute("aria-label", "Show breakdown"); b.classList.add("fx-expander"); });
+        if (!sem.length) return;
+        const sum = (k) => sem.reduce((s, x) => s + (isFinite(x[k]) ? x[k] : 0), 0);
+        const due = sum("due"), paid = sum("collection"), bal = sum("balance");
+        aside(head).append(ring(due ? (100 * paid) / due : 100, { size: 104, stroke: 9, tone: bal > 0 ? "mid" : "good", label: fmt(due ? (100 * paid) / due : 100, 0) + "%", sub: "paid" }));
+        const max = Math.max(...sem.map((s) => s.due || 0), 1);
+        head.after(card("By semester", null,
+          vbars(sem.slice().reverse().map((s) => ({ label: s.term, value: (100 * (s.due || 0)) / max, text: `Rs ${fmt((s.due || 0) / 1000, 0)}k`, tone: (s.balance || 0) > 0 ? "mid" : "good", title: `${s.term}: Rs ${fmt(s.due)} due, Rs ${fmt(s.collection)} paid` })))));
+      };
+      run(); LATE.push(run);
     },
 
     plo() {
@@ -1128,10 +1438,8 @@
       if (table.closest("[data-fx-own]") && !table.closest(".fx-disclosure, .fx-sem-block, .fx-scroll-x")) continue;
       if (table.querySelector("table")) continue; // layout table, not data
       const si = colIndex(table, /^status$/i), ni = colIndex(table, /^s\.?\s?no\.?$/i), ki = colIndex(table, /^code$/i), cri = colIndex(table, /^credits?$|^crdhrs$/i);
-      if (ni >= 0 && !table.dataset.fxSno) {
-        table.dataset.fxSno = "1";
-        for (const tr of table.rows) { const c = tr.cells[ni]; if (c && tr.cells.length > 2 && c.colSpan === 1) c.classList.add("fx-hidden"); }
-      }
+      // Per row, not per table: the portal fills some tables (fee payments) after load.
+      if (ni >= 0) for (const tr of table.rows) { if (tr.dataset.fxSno) continue; tr.dataset.fxSno = "1"; const c = tr.cells[ni]; if (c && tr.cells.length > 2 && c.colSpan === 1) c.classList.add("fx-hidden"); }
       if (!table.dataset.fxNw) {
         table.dataset.fxNw = "1";
         const rows = rowsOf(table), cols = headOf(table).length;
@@ -1170,7 +1478,9 @@
     // Side-by-side blue buttons in one cell or row (e.g. withdraw: request + download form): keep the first.
     const groups = new Map();
     for (const b of $$(MAIN, content)) { if (b.closest("[data-fx-own], .modal") || /^BtnhideshowInternal/.test(b.id)) continue; const k = b.parentElement; groups.set(k, [...(groups.get(k) || []), b]); }
-    for (const [parent, list] of groups) if (list.length > 1) { list.slice(1).forEach((b) => b.classList.add("fx-secondary")); parent.classList.add("fx-btn-group"); }
+    for (const [parent, list] of groups) if (list.length > 1) { list.slice(1).forEach((b) => b.classList.add("fx-secondary")); parent.classList.add("fx-btn-group");
+      // A button cell at the end of a table row spans the row, so it never sets a column's width.
+      if (parent.tagName === "TD") { const row = parent.parentElement; [...row.cells].forEach((c) => { if (c !== parent && !c.textContent.trim() && !c.querySelector("input, select, a, button")) c.classList.add("fx-hidden"); }); const cols = Math.max(...[...(parent.closest("table")?.rows || [])].map((r) => r.cells.length)); if ([...row.cells].every((c) => c === parent || c.classList.contains("fx-hidden")) && cols > 1) { parent.dataset.fxSpan = parent.colSpan; parent.colSpan = cols; } } }
     // Wide tables scroll inside their card instead of the page.
     for (const t of $$(".m-portlet__body table, .modal-body table", content)) {
       if (t.closest(".fx-scroll-x, .fx-sem-block, #TranscriptDivision") || t.parentElement.classList.contains("fx-scroll-x")) continue;
@@ -1190,7 +1500,6 @@
     window.addEventListener("load", () => setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch {} }, 300), { once: true });
   }
 
-  function applyPrivacy() { $$(".fx-personal").forEach((d) => d.classList.toggle("fx-masked", !!settings.privacy)); }
 
   /* ---------------------------------------------------------------- CGPA chart */
   function chart(sems, width) {

@@ -667,7 +667,7 @@ html.fx .fx-rise { animation: fx-rise .48s var(--ease-enter) both; animation-del
   html.fx .fx-top-end select { min-width: 0; max-width: 132px; }
   html.fx .m-portlet .m-portlet__head-tools { margin-left: 0; }
   html.fx .nav-tabs { justify-content: flex-start; }
-  html.fx .table-responsive, html.fx .fx-scroll-x { display: block; overflow-x: auto; }
+  html.fx div.table-responsive, html.fx .fx-scroll-x { display: block; overflow-x: auto; }
   html.fx .fx-top-end .fx-search-btn span { display: none; }
 }
 

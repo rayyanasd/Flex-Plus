@@ -177,8 +177,6 @@ html.fx[data-fx-theme="light"] .fx-accent, html.fx[data-fx-theme="light"] .fx-ti
   html.fx .fx-card > .fx-card-body { padding: 12px; }
   html.fx .fx-card-head { padding: 12px 12px 8px; }
   /* Action buttons that sit in a wide table row stay on screen and wrap */
-  html.fx tr:has(> td.fx-btn-group) { display: flex; }
-  html.fx tr:has(> td.fx-btn-group) > td:not(.fx-btn-group):empty { display: none; }
-  html.fx td.fx-btn-group { position: sticky; left: 0; display: flex !important; flex-wrap: wrap; justify-content: flex-start; gap: 8px; white-space: normal; width: calc(100vw - 64px); max-width: calc(100vw - 64px); text-align: left !important; }
-  html.fx td.fx-btn-group > .btn { margin: 0 !important; }
+  html.fx td.fx-btn-group { white-space: normal; text-align: left !important; }
+  html.fx td.fx-btn-group > .btn { margin: 0 8px 8px 0 !important; position: sticky; left: 16px; }
 }

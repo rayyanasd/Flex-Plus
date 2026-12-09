@@ -46,6 +46,7 @@ const ROUTE = [["home", /^\/(home(\/index)?)?\/?$/i], ["attendance", /studentatt
 const TYPES = { css: "text/css", js: "application/javascript", download: "application/javascript", png: "image/png", gif: "image/gif", jpg: "image/jpeg", ico: "image/x-icon", svg: "image/svg+xml", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf" };
 function serve(url) {
   const u = new URL(url);
+  if (/\/GetImage$/i.test(u.pathname) && process.env.FX_PHOTO && existsSync(process.env.FX_PHOTO)) return { body: readFileSync(process.env.FX_PHOTO), type: "image/jpeg" };
   const m = u.pathname.match(/\/([a-z]+_files)\/(.+)$/i);
   if (m) {
     const f = join(SAVED, m[1], decodeURIComponent(m[2]));
@@ -111,7 +112,7 @@ const BASE = "https://flexstudent.nu.edu.pk";
 // FX_ONLY=marks,home limits the desktop and mobile passes to those pages.
 const ONLY = (process.env.FX_ONLY || "").split(",").filter(Boolean);
 const pick = (keys) => (ONLY.length ? keys.filter((k) => ONLY.includes(k)) : keys);
-const state = () => ev(`JSON.stringify({fx: document.documentElement.classList.contains('fx'), boot: document.documentElement.classList.contains('fx-boot'), theme: document.documentElement.dataset.fxTheme, side: !!document.getElementById('fx-side'), title: document.title, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth})`);
+const state = () => ev(`JSON.stringify({fx: document.documentElement.classList.contains('fx'), boot: document.documentElement.classList.contains('fx-boot'), theme: document.documentElement.dataset.fxTheme, dock: !!document.getElementById('fx-dock'), title: document.title, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth})`);
 const setStore = async (obj) => {
   // write settings through the real popup page
   const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId;
@@ -121,6 +122,8 @@ const setStore = async (obj) => {
   await send("Target.closeTarget", { targetId: t });
 };
 
+// Prime the grade summary the Home card reads (each run starts with an empty profile). FX_NOPRIME=1 skips it.
+if (!process.env.FX_NOPRIME) { await vp(1440, 900); for (const k of ["transcript", "studyplan", "marks", "attendance"]) await go(BASE + PAGES[k], 1600); }
 if (plan === "all" || plan === "desktop") {
   await vp(1440, 900);
   for (const k of pick(Object.keys(PAGES))) {
@@ -156,13 +159,17 @@ if (plan === "all" || plan === "interact") {
   log.push("marks accordion: " + await ev(`(() => { const b = [...document.querySelectorAll('#accordion .card-header .btn-link.collapsed')][0]; if (!b) return 'none'; b.click(); return b.textContent.trim(); })()`));
   await sleep(700); await shot("i-marks-accordion");
   await go(BASE + PAGES.home);
-  log.push("user menu: " + await ev(`(() => { document.querySelector('.fx-user').click(); return document.querySelector('.fx-pop').hasAttribute('data-open'); })()`));
-  await sleep(400); await shot("i-user-menu");
-  log.push("personal open: " + await ev(`(() => { document.querySelector('.fx-personal').open = true; return document.querySelector('.fx-personal').classList.contains('fx-masked'); })()`));
-  await sleep(400); await shot("i-personal-blurred", true);
-  log.push("show details: " + await ev(`(() => { document.querySelector('.fx-personal summary .btn').click(); return document.querySelector('.fx-personal').classList.contains('fx-masked'); })()`));
-  await sleep(400); await shot("i-personal-shown", true);
-  await setStore({ privacy: true });
+  await sleep(1200); await shot("i-home-card");
+  log.push("dock settings: " + await ev(`(() => { document.querySelector('#fx-dock [data-key=settings]').click(); return !!document.querySelector('.fx-bubble-settings'); })()`));
+  await sleep(500); await shot("i-dock-settings");
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))`); await sleep(300);
+  log.push("dock menu: " + await ev(`(() => { const b = document.querySelector('#fx-dock [data-key=marks]'); b.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true})); return [...document.querySelectorAll('.fx-menu-row')].map(e => e.textContent).join('|'); })()`));
+  await sleep(500); await shot("i-dock-menu");
+  log.push("dock remove: " + await ev(`(() => { [...document.querySelectorAll('.fx-menu-row')].find(e => /Remove/.test(e.textContent)).click(); return [...document.querySelectorAll('#fx-dock .fx-dock-item')].map(e => e.dataset.key).join(','); })()`));
+  await sleep(500); await shot("i-dock-removed");
+  await setStore({ dock: null });
+  log.push("profile: " + await ev(`(() => { document.querySelector('#fx-dock [data-key=profile]').click(); return !!document.querySelector('.fx-bubble-profile'); })()`));
+  await sleep(500); await shot("i-dock-profile");
   await go(BASE + PAGES.feedetails);
   log.push("fee expand: " + await ev(`(() => { const b = document.querySelector('[id^=BtnhideshowInternal]'); b.click(); return 'clicked'; })()`));
   await sleep(800); await shot("i-fee-expand");
@@ -180,7 +187,7 @@ if (plan === "all" || plan === "mobile") {
   await vp(390, 844, true);
   for (const k of pick(Object.keys(PAGES))) { await go(BASE + PAGES[k]); log.push(`mobile ${k}: ${await state()}`); await shot(`m-${k}`); await shot(`mf-${k}`, true); }
   await go(BASE + PAGES.home);
-  await ev(`document.querySelector('.fx-menu-btn').click()`); await sleep(600); await shot("m-nav-open");
+  await ev(`document.querySelector('#fx-dock [data-key=settings]').click()`); await sleep(600); await shot("m-dock-settings");
   await vp(1440, 900);
 }
 if (plan === "all" || plan === "toggle") {
