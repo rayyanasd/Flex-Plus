@@ -793,7 +793,7 @@
 
   /* ---------------------------------------------------------------- Grade summary kept on this device for the Home card */
   // Holds numbers only (GPAs, course codes, percentages, credits). Never leaves chrome.storage.local.
-  function loadStats(cb) { try { chrome.storage.local.get({ stats: {} }, (r) => cb((r && r.stats) || {})); } catch { cb({}); } }
+  function loadStats(cb) { const run = (st) => { try { cb(st); } catch (e) { console.warn("[Flex+]", e); } }; try { chrome.storage.local.get({ stats: {} }, (r) => run((r && r.stats) || {})); } catch { run({}); } }
   function saveStats(fn) { try { chrome.storage.local.get({ stats: {} }, (r) => { const old = (r && r.stats) || {}; chrome.storage.local.set({ stats: Object.assign({}, old, fn(old)) }); }); } catch {} }
   const semId = () => { const u = new URLSearchParams(location.search).get("semid"); const s = $("#SemId"); return +(u || (s && s.value) || 0) || 0; };
   // FAST absolute scale, used only for the estimate.
@@ -844,8 +844,8 @@
     const avg = (l) => (l.length ? l.reduce((s, v) => s + v, 0) / l.length : NaN);
     const cat = (re) => avg(marks.flatMap((c) => (c.cats || []).filter((k) => re.test(String(k.name).trim()) && isFinite(k.pct)).map((k) => k.pct)));
     const est = egpa(st), att = avg(Object.values(st.att || {}).filter(isFinite)), quiz = cat(/quiz/i), exam = cat(/sessional|mid|final/i);
-    const gpa = (v) => (isFinite(v) ? fmt(v, 2) : "");
-    const pct = (v) => (isFinite(v) ? fmt(v, 0) + "%" : "");
+    const gpa = (v) => (Number.isFinite(v) ? fmt(v, 2) : "");
+    const pct = (v) => (Number.isFinite(v) ? fmt(v, 0) + "%" : "");
     return [
       { key: "CGP", name: "CGPA", value: rate(last.cgpa, 4), raw: gpa(last.cgpa), page: "transcript", w: 3 },
       { key: "SGP", name: "SGPA", value: rate(last.sgpa, 4), raw: gpa(last.sgpa), page: "transcript", w: 1 },
@@ -855,91 +855,6 @@
       { key: "EXM", name: "Exams", value: rate(exam, 100), raw: pct(exam), page: "marks", w: 1 },
     ];
   }
-  function overall(attrs) {
-    const got = attrs.filter((a) => isFinite(a.value));
-    if (!got.length) return NaN;
-    return Math.round(got.reduce((s, a) => s + a.value * a.w, 0) / got.reduce((s, a) => s + a.w, 0));
-  }
-  const tierOf = (ovr) => (!isFinite(ovr) ? "silver" : ovr >= 85 ? "holo" : ovr >= 75 ? "gold" : ovr >= 65 ? "silver" : "bronze");
-  const rateTone = (v) => (!isFinite(v) ? "none" : v >= 80 ? "top" : v >= 70 ? "good" : v >= 55 ? "mid" : "low");
-  // Card outline (300 x 430): a crest along the top and a shallow point at the bottom.
-  const FUT_PATH = "M150 0C188 0 204 15 236 15C262 15 271 6 287 6Q300 6 300 20L300 378Q300 391 289 397L163 426Q150 431 137 426L11 397Q0 391 0 378L0 20Q0 6 13 6C29 6 38 15 64 15C96 15 112 0 150 0Z";
-  function playerCard(o) {
-    const NS = "http://www.w3.org/2000/svg";
-    const photo = h("div", { class: "fut-photo-wrap" });
-    const fallback = () => photo.replaceChildren(h("span", { class: "fut-photo-fallback", text: initialAvatar(o.name).textContent }));
-    if (o.photo) { const img = h("img", { class: "fut-photo", src: o.photo, alt: "", draggable: "false" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); }
-    else fallback();
-    const edge = document.createElementNS(NS, "svg");
-    edge.setAttribute("class", "fut-edge"); edge.setAttribute("viewBox", "0 0 300 431"); edge.setAttribute("aria-hidden", "true");
-    for (const [cls, tf] of [["fut-edge-out", ""], ["fut-edge-in", "translate(9 13) scale(.94)"]]) {
-      const p = document.createElementNS(NS, "path"); p.setAttribute("d", FUT_PATH); p.setAttribute("class", cls); if (tf) p.setAttribute("transform", tf); edge.append(p);
-    }
-    const left = h("div", { class: "fut-left" },
-      h("b", { class: "fut-ovr", text: isFinite(o.ovr) ? String(o.ovr) : "–" }),
-      h("span", { class: "fut-pos", text: o.pos || "" }),
-      h("span", { class: "fut-rule" }),
-      h("div", { class: "fut-styles" }, o.badges.slice(0, 3).map((b) => h("span", { class: "fut-style fut-tone-" + b.tone, title: b.name }, icon(b.icon)))));
-    const stats = h("div", { class: "fut-stats" }, o.attrs.map((a) => h("span", { class: "fut-stat" }, h("b", { text: isFinite(a.value) ? String(a.value) : "–" }), h("span", { text: a.key }))));
-    const face = h("div", { class: "fut-face" },
-      h("span", { class: "fut-layer fut-bg" }), h("span", { class: "fut-layer fut-lines" }), photo,
-      h("span", { class: "fut-layer fut-holo" }), h("span", { class: "fut-layer fut-glitter" }),
-      left,
-      h("div", { class: "fut-name", text: o.name || "", title: o.fullName || "" }),
-      h("span", { class: "fut-namerule" }),
-      stats,
-      h("div", { class: "fut-foot", text: o.foot || "" }),
-      h("span", { class: "fut-layer fut-glare" }));
-    const body = h("div", { class: "fut-body" }, face, edge);
-    const root = h("div", { class: "fut pc fx-rise", "data-tier": o.tier, role: "img", "aria-label": `${o.fullName || o.name}, rated ${isFinite(o.ovr) ? o.ovr : "unrated"}` }, body);
-    pcEngine(root);
-    return root;
-  }
-  function pcEngine(root) {
-    const reduced = calm(), TILT = 12, DEPTH = 8;
-    const x = { p: 0, v: 0, target: 0 }, y = { p: 0, v: 0, target: 0 }, light = { p: 0, target: 0 };
-    let raf = 0, last = 0, slowUntil = 0, touchId = null, size = { width: 340, height: 600 };
-    const write = () => {
-      const angle = reduced ? 0 : TILT, tilt = Math.min(1, Math.hypot(x.p, y.p)), s = root.style;
-      s.setProperty("--pc-light-x", `${((x.p + 1) * 0.5 * size.width).toFixed(1)}px`);
-      s.setProperty("--pc-light-y", `${((y.p + 1) * 0.5 * size.height).toFixed(1)}px`);
-      s.setProperty("--pc-pointer-x", `${((x.p + 1) * 50).toFixed(2)}%`);
-      s.setProperty("--pc-pointer-y", `${((y.p + 1) * 50).toFixed(2)}%`);
-      s.setProperty("--pc-band-x", `${(50 + x.p * 15).toFixed(2)}%`);
-      s.setProperty("--pc-band-y", `${(50 + y.p * 15).toFixed(2)}%`);
-      s.setProperty("--pc-rotate-x", `${(y.p * angle).toFixed(3)}deg`);
-      s.setProperty("--pc-rotate-y", `${(-x.p * angle).toFixed(3)}deg`);
-      s.setProperty("--pc-shift-x", `${(x.p * (reduced ? 0 : DEPTH)).toFixed(2)}px`);
-      s.setProperty("--pc-shift-y", `${(y.p * (reduced ? 0 : DEPTH)).toFixed(2)}px`);
-      s.setProperty("--pc-reach", tilt.toFixed(4));
-      s.setProperty("--pc-tilt", (tilt * light.p).toFixed(4));
-      s.setProperty("--pc-active", light.p.toFixed(4));
-    };
-    const frame = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
-      const slow = now < slowUntil, k = slow ? 24 : 120, d = slow ? 9 : 16, steps = Math.max(1, Math.ceil(dt / (1 / 120))), hh = dt / steps;
-      for (let i = 0; i < steps; i++) for (const a of [x, y]) { a.v += (k * (a.target - a.p) - d * a.v) * hh; a.p += a.v * hh; }
-      const tau = light.target > light.p ? 0.18 : slow ? 0.9 : 0.45;
-      light.p += (light.target - light.p) * (1 - Math.exp(-dt / tau));
-      write();
-      const moving = Math.abs(x.target - x.p) > 5e-4 || Math.abs(y.target - y.p) > 5e-4 || Math.abs(x.v) > 5e-4 || Math.abs(y.v) > 5e-4 || Math.abs(light.target - light.p) > 0.002;
-      if (moving) raf = requestAnimationFrame(frame); else { x.p = x.target; y.p = y.target; light.p = light.target; write(); raf = 0; }
-    };
-    const wake = () => { if (raf) return; last = performance.now(); raf = requestAnimationFrame(frame); };
-    const aim = (nx, ny, on = true) => { x.target = clamp(nx, -1, 1); y.target = clamp(ny, -1, 1); light.target = on ? 1 : 0; slowUntil = 0; wake(); };
-    const aimAt = (e) => { const r = root.getBoundingClientRect(); if (!r.width || !r.height) return; aim(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1); };
-    const release = () => aim(0, 0, false);
-    root.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") aimAt(e); });
-    root.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.pointerId === touchId) aimAt(e); });
-    root.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") release(); });
-    root.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; touchId = e.pointerId; aimAt(e); });
-    const up = (e) => { if (e.pointerId !== touchId) return; touchId = null; release(); };
-    root.addEventListener("pointerup", up); root.addEventListener("pointercancel", up);
-    new ResizeObserver(() => { size = { width: root.offsetWidth, height: root.offsetHeight }; write(); }).observe(root);
-    // Intro: catches the light once as it appears, then settles.
-    if (!reduced) { x.p = 0.62; y.p = -0.55; light.p = 1; slowUntil = performance.now() + 1400; write(); setTimeout(wake, 250); } else write();
-  }
-
   /* ---------------------------------------------------------------- Home headline: one message picked for the moment */
   // Every message that fits right now goes in the pool with a weight; urgent ones weigh more. A different one shows on each visit.
   function homePrompts({ first, events, classes, st, now }) {
@@ -1053,42 +968,83 @@
         else week = { pct: 100, label: String(total), title: "Semester done", sub: `Ended ${shortDate(classes.end)}` };
       }
 
-      const stage = h("div", { class: "fx-hero-stage" }), info = h("div", { class: "fx-hero-info" });
       const kicker = h("span", { class: "fx-prompt-kicker" }), line = h("h1", { class: "fx-page-title fx-prompt-text" });
-      const prompt = h("div", { class: "fx-prompt", title: "" }, kicker, line);
-      const hero = h("section", { class: "fx-hero fx-rise", "data-fx-own": "" }, stage, info);
+      const prompt = h("div", { class: "fx-prompt" }, kicker, line);
+      const actions = h("div", { class: "fx-hero-actions" });
+      const panel = h("div", { class: "fx-hero-panel" });
+      const hero = h("section", { class: "fx-hero fx-rise", "data-fx-own": "" },
+        h("div", { class: "fx-hero-art" }, panel),
+        h("div", { class: "fx-hero-body" }, prompt, actions));
+      const tiles = h("div", { class: "fx-tiles", "data-fx-own": "" });
       content.prepend(hero);
-      info.append(prompt);
+      hero.after(tiles);
 
-      // Every portal box on Home is replaced by the card.
+      // Every portal box on Home is replaced.
       $$(".m-portlet", content).forEach((p) => { if (!p.closest("[data-fx-own]")) p.classList.add("fx-hidden"); });
       $$(".row", content).forEach((r) => { if (!r.closest("[data-fx-own]") && r.querySelector(".m-portlet") && !r.querySelector(".m-portlet:not(.fx-hidden)")) r.classList.add("fx-hidden"); });
 
       loadStats((st) => {
-        const attrs = attributesOf(st), ovr = overall(attrs), tier = tierOf(ovr), badges = badgesOf(st);
+        const attrs = attributesOf(st), badges = badgesOf(st);
         const link = (k) => (nav.find((x) => x.key === k) || {}).href;
-        const degree = get(/degree/i), roll = get(/roll/i), section = get(/section/i);
-        const pos = ((degree.match(/\(([^)]+)\)/) || [])[1] || degree.replace(/^B\.?S\.?\s*/i, "") || "").slice(0, 4).toUpperCase();
-        hero.dataset.tier = tier;
+        const label = (k) => (nav.find((x) => x.key === k) || {}).label || k;
+        const A = Object.fromEntries(attrs.map((a) => [a.key, a]));
+        const section = get(/section/i), degree = get(/degree/i);
+
+        // Floating panel: who you are, where the semester is, three numbers
+        const photo = h("span", { class: "fx-hp-photo" });
+        const fallback = () => photo.replaceChildren(h("b", { text: (first || fullName || "?").slice(0, 1).toUpperCase() }));
+        if (user.photo) { const img = h("img", { src: user.photo, alt: "" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); } else fallback();
+        const status = week ? week.title : [degree, section].filter(Boolean).join(" · ");
+        const bar = (a, max) => {
+          const v = parseFloat(a && a.raw), pct = isFinite(v) ? clamp((100 * v) / max) : 0;
+          return h("div", { class: "fx-hp-row" }, h("span", { class: "fx-hp-k", text: a ? a.name : "" }),
+            h("span", { class: "fx-hp-track" }, h("i", { style: { width: pct + "%" } })), h("b", { class: "fx-hp-v", text: (a && a.raw) || "–" }));
+        };
+        panel.append(
+          h("div", { class: "fx-hp-head" }, photo, h("div", { class: "fx-hp-who" },
+            h("div", { class: "fx-hp-name", text: first || fullName }),
+            status ? h("div", { class: "fx-hp-status" }, icon("check"), h("span", { text: status })) : null)),
+          h("div", { class: "fx-hp-rows" }, bar(A.CGP, 4), bar(A.ATT, 100), bar(A.EGP, 4)),
+          ...(badges.length ? [h("div", { class: "fx-hp-badges" }, badges.slice(0, 3).map((b) => h("span", { class: "fx-hp-badge", title: b.why }, icon(b.icon), b.name)))] : []));
+
         // Headline: a different message for the moment on each visit; clicking it shows another.
         const pool = homePrompts({ first, events, classes, st, now: new Date() });
+        const target = (id) => /withdraw/i.test(id) ? "withdraw" : /regist/i.test(id) ? "registration" : /feedback/i.test(id) ? "feedback" : /retake/i.test(id) ? "retake" : /grade\s*change/i.test(id) ? "gradechange"
+          : /^att/.test(id) ? "attendance" : /^sem/.test(id) ? "studyplan" : "marks";
         let shown = null;
         const show = (pr, animate) => {
           shown = pr;
-          const apply = () => { kicker.textContent = pr.kicker || ""; kicker.hidden = !pr.kicker; line.textContent = pr.text; prompt.classList.remove("fx-out"); };
+          const apply = () => {
+            kicker.textContent = pr.kicker || ""; kicker.hidden = !pr.kicker; line.textContent = pr.text; prompt.classList.remove("fx-out");
+            const k = target(pr.id), alt = k === "marks" ? "transcript" : "marks";
+            actions.replaceChildren(...[k, alt].filter(link).map((x, i) => h("a", { class: "fx-pill" + (i ? "" : " fx-pill-primary"), href: link(x) }, label(x))));
+          };
           if (animate && !calm()) { prompt.classList.add("fx-out"); setTimeout(apply, 180); } else apply();
           try { chrome.storage.local.set({ homePrompt: pr.id }); } catch {}
         };
         try { chrome.storage.local.get({ homePrompt: "" }, (r) => show(pickPrompt(pool, r && r.homePrompt), false)); } catch { show(pickPrompt(pool, ""), false); }
         prompt.addEventListener("click", () => show(pickPrompt(pool, shown && shown.id), true));
-        stage.append(h("span", { class: "fx-hero-glow" }), playerCard({ photo: user.photo, name: first || fullName, fullName, ovr, pos, tier, attrs, badges, foot: [roll, section].filter(Boolean).join("   ") }));
-        info.append(h("div", { class: "fx-attrs" }, attrs.map((a, i) => h(link(a.page) ? "a" : "div", { class: "fx-attr fx-rate-" + rateTone(a.value), href: link(a.page) || null, style: { "--i": i, "--v": isFinite(a.value) ? a.value : 0 } },
-          h("span", { class: "fx-attr-name", text: a.name }),
-          h("span", { class: "fx-attr-raw", text: a.raw }),
-          h("b", { class: "fx-attr-val", text: isFinite(a.value) ? String(a.value) : "–" }),
-          h("span", { class: "fx-attr-bar" }, h("i"))))));
-        if (badges.length) info.append(h("div", { class: "fx-styles-list" }, badges.map((b) => h("div", { class: "fx-style-row fut-tone-" + b.tone },
-          h("span", { class: "fut-style" }, icon(b.icon)), h("span", { class: "fx-style-text" }, h("b", { text: b.name }), h("span", { text: b.why }))))));
+
+        // Shortcut tiles: gradient art with live chips floating on it
+        const courses = ((st.marks || {}).courses || []).filter((c) => c.graded > 0);
+        const short = (n) => { const t = String(n || "").split(/\s*\/\s*/)[0].trim(); return t.length > 26 ? t.slice(0, 24).trim() + "…" : t; };
+        const best = courses.slice().sort((x, y) => y.you - x.you)[0];
+        const att = Object.entries(st.att || {}).filter(([, v]) => isFinite(v)).sort((x, y) => x[1] - y[1]);
+        const nameOf = (code) => short(((courses.find((c) => c.code === code) || {}).name) || code);
+        const sems = st.sems || [], last = sems[sems.length - 1] || {};
+        const TILES = [
+          ["attendance", "aqua", [A.ATT && A.ATT.raw && ["attendance", `${A.ATT.raw} average`], att[0] && ["minus", `${fmt(att[0][1], 0)}% in ${nameOf(att[0][0])}`]]],
+          ["marks", "peach", [A.EGP && A.EGP.raw && ["spark", `Estimated GPA ${A.EGP.raw}`], best && ["star", `${fmt(best.you, 0)}% in ${short(best.name)}`]]],
+          ["transcript", "sun", [isFinite(last.cgpa) && ["transcript", `CGPA ${fmt(last.cgpa, 2)}`], isFinite(last.sgpa) && ["up", `SGPA ${fmt(last.sgpa, 2)} in ${last.term || "last term"}`]]],
+          ["studyplan", "violet", [sems.length && ["check", `${sems.length} semester${sems.length === 1 ? "" : "s"} done`], ["arrow", "Your degree plan"]]],
+        ];
+        TILES.forEach(([k, img, chips], i) => {
+          const n = nav.find((x) => x.key === k); if (!n) return;
+          const list = chips.filter(Boolean);
+          tiles.append(h("a", { class: "fx-tile fx-rise", href: n.href, style: { "--i": i + 1, "--fx-img": `var(--fx-img-${img})` } },
+            h("span", { class: "fx-tile-art" }, list.map(([ic, t], j) => h("span", { class: "fx-chip", style: { "--j": j } }, icon(ic), h("span", { text: t })))),
+            h("span", { class: "fx-tile-text" }, h("span", { class: "fx-tile-title", text: n.label }))));
+        });
       });
     },
 
