@@ -1,0 +1,209 @@
+// Test rig: loads the unpacked extension into a throwaway headless Chrome profile and serves
+// https://flexstudent.nu.edu.pk/* from the pages saved in C:\Flex+\html. Every other request is blocked,
+// so no personal data leaves the machine during tests.
+//   node tools/harness.mjs <outDir> [plan]
+import { spawn } from "node:child_process";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+
+const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SAVED = "C:/Flex+/html";
+const [, , outDir = join(tmpdir(), "flexplus-shots"), plan = "all"] = process.argv;
+mkdirSync(outDir, { recursive: true });
+const profile = join(tmpdir(), "flexplus-profile-" + Date.now());
+const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
+  "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${profile}`,
+  "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--disable-features=Translate", "about:blank",
+], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+const toChrome = chrome.stdio[3], fromChrome = chrome.stdio[4];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let id = 0, buf = "";
+const pending = new Map(), listeners = [];
+fromChrome.on("data", (d) => {
+  buf += d.toString("utf8");
+  let i;
+  while ((i = buf.indexOf("\0")) >= 0) {
+    const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1);
+    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
+    else listeners.forEach((f) => f(msg));
+  }
+});
+const send = (method, params = {}, sessionId) => new Promise((res) => { const i = ++id; pending.set(i, res); toChrome.write(JSON.stringify({ id: i, method, params, ...(sessionId ? { sessionId } : {}) }) + "\0"); });
+
+const PAGES = {
+  home: "/?dump=TEST", attendance: "/Student/StudentAttendance?semid=20263", marks: "/Student/StudentMarks?semid=20263",
+  transcript: "/Student/Transcript?dump=TEST", gradereport: "/Student/GradeReport?dump=TEST", studyplan: "/Student/TentativeStudyPlan?dump=TEST",
+  plo: "/Student/StudentPloRpt", challan: "/Student/Challan?dump=TEST", feedetails: "/ConsolidatedFeeReport/ConsolidatedStdFeeReport?dump=TEST",
+  registration: "/Student/CourseRegistration?dump=TEST", feedback: "/Student/CourseFeedback?dump=TEST", retake: "/Student/RetakeRequest?semid=20263&EvaltypeId=5",
+  withdraw: "/Student/CourseWithdraw?semid=20263", gradechange: "/Student/GradeChangeRequest?semid=20263",
+};
+const ROUTE = [["home", /^\/(home(\/index)?)?\/?$/i], ["attendance", /studentattendance/i], ["marks", /studentmarks/i], ["transcript", /\/transcript/i],
+  ["gradereport", /gradereport/i], ["studyplan", /tentativestudyplan/i], ["plo", /studentplorpt/i], ["challan", /\/challan/i], ["feedetails", /consolidatedfeereport/i],
+  ["registration", /courseregistration/i], ["feedback", /coursefeedback/i], ["retake", /retakerequest/i], ["withdraw", /coursewithdraw/i], ["gradechange", /gradechangerequest/i]];
+const TYPES = { css: "text/css", js: "application/javascript", download: "application/javascript", png: "image/png", gif: "image/gif", jpg: "image/jpeg", ico: "image/x-icon", svg: "image/svg+xml", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf" };
+function serve(url) {
+  const u = new URL(url);
+  const m = u.pathname.match(/\/([a-z]+_files)\/(.+)$/i);
+  if (m) {
+    const f = join(SAVED, m[1], decodeURIComponent(m[2]));
+    if (existsSync(f)) { const ext = f.split(".").pop().toLowerCase(); return { body: readFileSync(f), type: TYPES[ext] || (/\/css$/.test(f) ? "text/css" : "application/octet-stream") }; }
+    return null;
+  }
+  const r = ROUTE.find(([, re]) => re.test(u.pathname));
+  if (r && existsSync(join(SAVED, r[0] + ".html"))) return { body: readFileSync(join(SAVED, r[0] + ".html")), type: "text/html; charset=utf-8" };
+  return null;
+}
+
+const errors = [], log = [], blocked = new Set();
+let session;
+listeners.push(async (msg) => {
+  if (msg.method === "Fetch.requestPaused" && msg.sessionId === session) {
+    const { requestId, request } = msg.params;
+    if (/^https:\/\/flexstudent\.nu\.edu\.pk\//.test(request.url)) {
+      const r = serve(request.url);
+      if (r) return send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: r.type }], body: r.body.toString("base64") }, session);
+      return send("Fetch.fulfillRequest", { requestId, responseCode: 404, responseHeaders: [], body: "" }, session);
+    }
+    blocked.add(new URL(request.url).host);
+    return send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, session);
+  }
+  if (msg.sessionId === session && msg.method === "Runtime.exceptionThrown") {
+    const d = msg.params.exceptionDetails; const src = d.url || d.stackTrace?.callFrames?.[0]?.url || "";
+    if (/chrome-extension:/.test(src) || /Flex\+/.test(d.exception?.description || "")) errors.push("EXC " + (d.exception?.description || d.text));
+  }
+  if (msg.sessionId === session && msg.method === "Runtime.consoleAPICalled") {
+    const t = msg.params.args.map((a) => a.value ?? a.description).join(" ");
+    if (/Flex\+/.test(t)) errors.push("CONSOLE " + t);
+  }
+  if (msg.method === "Log.entryAdded" && msg.sessionId === session && /chrome-extension/.test(msg.params.entry.url || "")) errors.push("LOG " + msg.params.entry.text);
+});
+
+// --- boot
+const loaded = await send("Extensions.loadUnpacked", { path: EXT });
+if (loaded.error) { console.error("loadUnpacked failed", loaded.error); chrome.kill(); process.exit(1); }
+const extId = loaded.result.id;
+console.log("extension id", extId);
+const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
+session = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
+const S = (m, p) => send(m, p, session);
+await S("Page.enable"); await S("Runtime.enable"); await S("Log.enable");
+await S("Fetch.enable", { patterns: [{ urlPattern: "http*://*" }] });
+
+const ev = async (expr) => { const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
+const vp = (w, h, mobile = false) => (VP = { w, h, mobile }, S("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }));
+const go = async (url, wait = 2200) => { await S("Page.navigate", { url }); await sleep(wait); };
+let VP = { w: 1440, h: 900, mobile: false };
+const shot = async (name, full = false) => {
+  if (full) {
+    const m = await S("Page.getLayoutMetrics");
+    const h = Math.min(7000, Math.ceil(m.result.cssContentSize.height));
+    await S("Emulation.setDeviceMetricsOverride", { width: VP.w, height: h, deviceScaleFactor: 1, mobile: VP.mobile });
+    await sleep(500);
+  }
+  const r = await S("Page.captureScreenshot", { format: "png" });
+  writeFileSync(join(outDir, name + ".png"), Buffer.from(r.result.data, "base64"));
+  if (full) { await S("Emulation.setDeviceMetricsOverride", { width: VP.w, height: VP.h, deviceScaleFactor: 1, mobile: VP.mobile }); await sleep(200); }
+};
+const BASE = "https://flexstudent.nu.edu.pk";
+// FX_ONLY=marks,home limits the desktop and mobile passes to those pages.
+const ONLY = (process.env.FX_ONLY || "").split(",").filter(Boolean);
+const pick = (keys) => (ONLY.length ? keys.filter((k) => ONLY.includes(k)) : keys);
+const state = () => ev(`JSON.stringify({fx: document.documentElement.classList.contains('fx'), boot: document.documentElement.classList.contains('fx-boot'), theme: document.documentElement.dataset.fxTheme, side: !!document.getElementById('fx-side'), title: document.title, overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth})`);
+const setStore = async (obj) => {
+  // write settings through the real popup page
+  const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId;
+  const s = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId;
+  await sleep(500);
+  await send("Runtime.evaluate", { expression: `new Promise(r => chrome.storage.local.set(${JSON.stringify(obj)}, r))`, awaitPromise: true }, s);
+  await send("Target.closeTarget", { targetId: t });
+};
+
+if (plan === "all" || plan === "desktop") {
+  await vp(1440, 900);
+  for (const k of pick(Object.keys(PAGES))) {
+    const p = PAGES[k];
+    await go(BASE + p);
+    log.push(`${k}: ${await state()}`);
+    await shot(`d-${k}`);
+    await shot(`df-${k}`, true);
+  }
+}
+if (plan === "probe") {
+  // FX_ONLY=<page> FX_PROBE=<js> [FX_W=390 FX_H=844]: run the expression, log its value, then take a full screenshot.
+  const w = +(process.env.FX_W || 1440), hgt = +(process.env.FX_H || 900);
+  await vp(w, hgt, w < 768);
+  for (const k of pick(Object.keys(PAGES))) {
+    await go(BASE + PAGES[k]);
+    log.push(`probe ${k}: ` + JSON.stringify(await ev(process.env.FX_PROBE || "1")));
+    await sleep(900); await shot(`probe-${k}-${w}`, true);
+  }
+}
+if (plan === "all" || plan === "interact") {
+  await vp(1440, 900);
+  await go(BASE + PAGES.attendance);
+  log.push("att row click: " + await ev(`(() => { const r = document.querySelectorAll('button.fx-course')[2]; r.click(); return 'clicked'; })()`));
+  await sleep(900); log.push("att active pane: " + await ev(`document.querySelector('.tab-pane.active h5')?.textContent.trim() + ' | log open: ' + document.querySelector('details.fx-fold').open`)); await shot("i-att-row-click");
+  log.push("palette: " + await ev(`(() => { document.dispatchEvent(new KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true})); return document.getElementById('fx-pal').hasAttribute('data-open'); })()`));
+  await sleep(400); await shot("i-palette");
+  log.push("palette filter: " + await ev(`(() => { const i = document.querySelector('#fx-pal input'); i.value = 'tran'; i.dispatchEvent(new Event('input')); return [...document.querySelectorAll('.fx-pal-item')].map(e => e.textContent).join('|'); })()`));
+  await sleep(200); await shot("i-palette-filter");
+  log.push("palette enter: " + await ev(`(() => { document.querySelector('#fx-pal input').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); return 1; })()`));
+  await sleep(2200); log.push("after enter: " + await ev("location.pathname"));
+  await go(BASE + PAGES.marks);
+  log.push("marks accordion: " + await ev(`(() => { const b = [...document.querySelectorAll('#accordion .card-header .btn-link.collapsed')][0]; if (!b) return 'none'; b.click(); return b.textContent.trim(); })()`));
+  await sleep(700); await shot("i-marks-accordion");
+  await go(BASE + PAGES.home);
+  log.push("user menu: " + await ev(`(() => { document.querySelector('.fx-user').click(); return document.querySelector('.fx-pop').hasAttribute('data-open'); })()`));
+  await sleep(400); await shot("i-user-menu");
+  log.push("personal open: " + await ev(`(() => { document.querySelector('.fx-personal').open = true; return document.querySelector('.fx-personal').classList.contains('fx-masked'); })()`));
+  await sleep(400); await shot("i-personal-blurred", true);
+  log.push("show details: " + await ev(`(() => { document.querySelector('.fx-personal summary .btn').click(); return document.querySelector('.fx-personal').classList.contains('fx-masked'); })()`));
+  await sleep(400); await shot("i-personal-shown", true);
+  await setStore({ privacy: true });
+  await go(BASE + PAGES.feedetails);
+  log.push("fee expand: " + await ev(`(() => { const b = document.querySelector('[id^=BtnhideshowInternal]'); b.click(); return 'clicked'; })()`));
+  await sleep(800); await shot("i-fee-expand");
+  await go(BASE + PAGES.challan);
+  log.push("howto: " + await ev(`(() => { const d = [...document.querySelectorAll('details.fx-disclosure')][0]; d.open = true; return d.textContent.length; })()`));
+  await sleep(400); await shot("i-challan-howto", true);
+}
+if (plan === "all" || plan === "light") {
+  await setStore({ theme: "light" });
+  await vp(1440, 900);
+  for (const k of ["home", "attendance", "transcript", "gradereport", "fees"]) { await go(BASE + PAGES[k === "fees" ? "feedetails" : k]); log.push(`light ${k}: ${await state()}`); await shot(`l-${k}`); }
+  await setStore({ theme: "dark" });
+}
+if (plan === "all" || plan === "mobile") {
+  await vp(390, 844, true);
+  for (const k of pick(Object.keys(PAGES))) { await go(BASE + PAGES[k]); log.push(`mobile ${k}: ${await state()}`); await shot(`m-${k}`); await shot(`mf-${k}`, true); }
+  await go(BASE + PAGES.home);
+  await ev(`document.querySelector('.fx-menu-btn').click()`); await sleep(600); await shot("m-nav-open");
+  await vp(1440, 900);
+}
+if (plan === "all" || plan === "toggle") {
+  await vp(1440, 900);
+  // Popup screenshot + switch off through the real popup UI
+  const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId;
+  const s = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId;
+  await send("Emulation.setDeviceMetricsOverride", { width: 320, height: 300, deviceScaleFactor: 2, mobile: false }, s);
+  await sleep(700);
+  let r = await send("Page.captureScreenshot", { format: "png" }, s); writeFileSync(join(outDir, "p-popup-on.png"), Buffer.from(r.result.data, "base64"));
+  await send("Runtime.evaluate", { expression: `document.getElementById('enabled').click()` }, s); await sleep(500);
+  r = await send("Page.captureScreenshot", { format: "png" }, s); writeFileSync(join(outDir, "p-popup-off.png"), Buffer.from(r.result.data, "base64"));
+  await go(BASE + PAGES.home);
+  log.push("OFF home: " + await state() + " header visible: " + await ev(`getComputedStyle(document.querySelector('.m-header')).display`));
+  await shot("t-off-home");
+  await send("Runtime.evaluate", { expression: `document.getElementById('enabled').click()` }, s); await sleep(500);
+  await go(BASE + PAGES.home);
+  log.push("ON again home: " + await state());
+  await shot("t-on-home");
+  await send("Target.closeTarget", { targetId: t });
+}
+writeFileSync(join(outDir, "log.txt"), log.join("\n") + "\n\nEXTENSION ERRORS:\n" + (errors.join("\n") || "none") + "\n\nBLOCKED HOSTS:\n" + [...blocked].join("\n"));
+console.log(log.join("\n")); console.log("EXTENSION ERRORS:", errors.length ? errors.join("\n") : "none"); console.log("BLOCKED HOSTS:", [...blocked].join(", ") || "none");
+chrome.kill();
+try { rmSync(profile, { recursive: true, force: true }); } catch {}
+process.exit(0);

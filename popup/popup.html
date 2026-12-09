@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Flex+</title>
+  <link rel="stylesheet" href="../content/assets.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <div class="brand">Flex<span>+</span></div>
+    <label class="switch" title="Turn Flex+ on or off">
+      <input type="checkbox" id="enabled" role="switch" aria-label="Flex+ on">
+      <span class="track"><span class="thumb"></span></span>
+    </label>
+  </header>
+  <p class="state" id="state">On for flexstudent.nu.edu.pk</p>
+
+  <section class="group" id="opts">
+    <div class="row">
+      <div class="row-text"><div class="row-title">Theme</div></div>
+      <div class="seg" role="radiogroup" aria-label="Theme" id="theme">
+        <button type="button" role="radio" data-v="dark">Dark</button>
+        <button type="button" role="radio" data-v="light">Light</button>
+        <button type="button" role="radio" data-v="system">System</button>
+      </div>
+    </div>
+    <div class="row">
+      <div class="row-text">
+        <div class="row-title">Blur personal details</div>
+        <div class="row-desc">CNIC, phone, email, and addresses on Home</div>
+      </div>
+      <label class="switch sm">
+        <input type="checkbox" id="privacy" role="switch" aria-label="Blur personal details">
+        <span class="track"><span class="thumb"></span></span>
+      </label>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>Runs only on the Flex portal. No network requests. Stores only these settings.</span>
+    <span class="keys"><kbd>Ctrl K</kbd> to search pages</span>
+  </footer>
+  <script src="popup.js"></script>
+</body>
+</html>

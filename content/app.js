@@ -1,0 +1,1203 @@
+/* Flex+ app: builds the APE shell around the portal and adds per-page summaries.
+   Rules this file keeps:
+   - Never removes or rewrites portal elements that have behavior (forms, tabs, buttons, modals). It hides, moves, or decorates.
+   - Reads every value from the page structure, so it works for every student.
+   - Portal text is only ever inserted with textContent, never as HTML.
+   - Makes no network requests and stores nothing but the user's settings.
+   - If anything throws, it removes itself and the original portal shows. */
+(() => {
+  "use strict";
+  if (window.__flexPlus) return;
+  window.__flexPlus = true;
+
+  const root = document.documentElement;
+  const NS = "http://www.w3.org/2000/svg";
+  const $ = (s, c = document) => c.querySelector(s);
+  const $$ = (s, c = document) => Array.from(c.querySelectorAll(s));
+  const txt = (el) => (el ? el.textContent.replace(/\s+/g, " ").trim() : "");
+  const num = (s) => { const m = String(s).replace(/,/g, "").match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : NaN; };
+  const fmt = (n, d = 0) => (isFinite(n) ? n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "–");
+  const isPortalShell = () => !!($("#m_ver_menu, .m-aside-menu") && $(".m-content"));
+
+  /* ---------------------------------------------------------------- Icons (constant strings only) */
+  const ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
+    attendance: '<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/><path d="m9 15 2 2 4-4"/>',
+    marks: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+    plo: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+    transcript: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+    challan: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    fees: '<rect x="3" y="5.5" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/>',
+    feedback: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    retake: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+    withdraw: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
+    gradechange: '<path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>',
+    studyplan: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
+    gradereport: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    registration: '<path d="M3 6h11M3 12h11M3 18h7M18 15v6M15 18h6"/>',
+    password: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+    other: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2 2"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    chevron: '<path d="m9 6 6 6-6 6"/>',
+    updown: '<path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+    power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+  };
+  const icon = (name, cls) => {
+    const s = document.createElementNS(NS, "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
+    s.setAttribute("stroke-width", "1.75"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+    s.setAttribute("aria-hidden", "true"); if (cls) s.setAttribute("class", cls);
+    s.innerHTML = ICONS[name] || ICONS.other; // constant markup, never portal data
+    return s;
+  };
+
+  /* Safe element builder: text goes through textContent, handlers through addEventListener. */
+  function h(tag, props, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v == null || v === false) continue;
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+      else if (k === "style" && typeof v === "object") { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith("--")) el.style.setProperty(sk, String(sv)); else el.style[sk] = sv; } }
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+    return el;
+  }
+  const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+
+  /* ---------------------------------------------------------------- Routes */
+  const PAGES = [
+    // key, path test, label, group
+    ["home", /^\/(home(\/index)?)?\/?$/i, "Home", "Overview"],
+    ["attendance", /^\/student\/studentattendance/i, "Attendance", "Academics"],
+    ["marks", /^\/student\/studentmarks/i, "Marks", "Academics"],
+    ["transcript", /^\/student\/transcript/i, "Transcript", "Academics"],
+    ["gradereport", /^\/student\/gradereport/i, "Grade report", "Academics"],
+    ["studyplan", /^\/student\/tentativestudyplan/i, "Study plan", "Academics"],
+    ["plo", /^\/student\/studentplorpt/i, "PLO report", "Academics"],
+    ["challan", /^\/student\/challan/i, "Fee challan", "Fees"],
+    ["fees", /^\/consolidatedfeereport/i, "Fee details", "Fees"],
+    ["registration", /^\/student\/courseregistration/i, "Course registration", "Requests"],
+    ["feedback", /^\/student\/coursefeedback/i, "Course feedback", "Requests"],
+    ["retake", /^\/student\/retakerequest/i, "Retake exam", "Requests"],
+    ["withdraw", /^\/student\/coursewithdraw/i, "Course withdraw", "Requests"],
+    ["gradechange", /^\/student\/gradechangerequest/i, "Grade change", "Requests"],
+    ["password", /^\/student\/changepassword/i, "Change password", "Account"],
+  ];
+  const GROUPS = ["Overview", "Academics", "Fees", "Requests", "More"];
+  const routeOf = (path) => PAGES.find((p) => p[1].test(path));
+  const pathOf = (href) => { try { return new URL(href, location.href).pathname; } catch { return ""; } };
+
+  /* ---------------------------------------------------------------- Settings */
+  // collapsed: sidebar groups folded away (rarely used pages). The group of the open page always shows.
+  let settings = { enabled: true, theme: "dark", privacy: true, collapsed: ["Requests", "More"] };
+  const mql = matchMedia("(prefers-color-scheme: light)");
+  const applyTheme = () => { root.dataset.fxTheme = settings.theme === "system" ? (mql.matches ? "light" : "dark") : settings.theme; };
+  const save = (patch) => { Object.assign(settings, patch); try { chrome.storage.local.set(patch); } catch {} };
+
+  function bail(err) {
+    if (err) console.warn("[Flex+] switched off for this page:", err);
+    $$(".fx-fold").forEach((d) => d.replaceWith(...$$(":scope > .fx-disclosure-body > :not([data-fx-own])", d)));
+    $$("[data-fx-own]").forEach((n) => n.remove());
+    $$(".fx-hidden").forEach((n) => n.classList.remove("fx-hidden"));
+    root.classList.remove("fx", "fx-boot");
+  }
+
+  try {
+    chrome.storage.local.get(settings, (s) => {
+      settings = Object.assign(settings, s || {});
+      if (!settings.enabled || !isPortalShell()) { bail(); return; }
+      root.classList.add("fx"); applyTheme();
+      try { start(); } catch (e) { bail(e); }
+      root.classList.remove("fx-boot");
+    });
+    chrome.storage.onChanged.addListener((ch) => {
+      if (ch.enabled) { location.reload(); return; }
+      if (ch.theme) { settings.theme = ch.theme.newValue; applyTheme(); syncPaletteLabels(); }
+      if (ch.privacy) { settings.privacy = ch.privacy.newValue; applyPrivacy(); }
+    });
+    mql.addEventListener("change", () => settings.theme === "system" && applyTheme());
+  } catch (e) { bail(e); }
+
+  /* ---------------------------------------------------------------- Shell */
+  let nav = [];      // {key,label,group,href,icon}
+  let page = null;   // current route key
+  let content = null;
+
+  function readNav() {
+    const seen = new Set();
+    const items = [];
+    for (const a of $$("#m_ver_menu a[href], .m-aside-menu a.m-menu__link[href]")) {
+      const href = a.href;
+      if (!href || href.endsWith("#") || seen.has(href)) continue;
+      seen.add(href);
+      const r = routeOf(pathOf(href));
+      const original = txt($(".m-menu__link-text", a)) || txt(a);
+      if (!original && !r) continue;
+      items.push(r ? { key: r[0], label: r[2], group: r[3], href, icon: r[0] } : { key: "x" + items.length, label: original, group: "More", href, icon: "other" });
+    }
+    const order = PAGES.map((p) => p[0]);
+    return items.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99));
+  }
+
+  function readUser() {
+    const name = txt($(".m-topbar__username")) || txt($(".m-card-user__name"));
+    const img = $(".m-topbar__userpic img, .m-card-user__pic img");
+    const links = $$(".m-topbar a[href], .m-dropdown__wrapper a[href]");
+    const find = (re) => links.find((a) => re.test(a.href) || re.test(txt(a)));
+    return { name, photo: img ? img.src : "", password: find(/changepassword/i), logout: find(/logout/i) };
+  }
+
+  function start() {
+    content = $(".m-content");
+    const route = routeOf(location.pathname);
+    page = route ? route[0] : null;
+    nav = readNav();
+    const user = readUser();
+    buildSide(user);
+    buildTop(route);
+    buildPalette(user);
+    document.title = (route ? route[2] : txt($(".m-header-head h5")) || "Flex") + " · Flex+";
+
+    const run = ENHANCE[page];
+    if (run) run();
+    decorate();
+    watch();
+  }
+
+  function buildSide(user) {
+    const side = h("aside", { id: "fx-side", "data-fx-own": "", "aria-label": "Portal navigation" });
+    const logo = $(".m-brand__logo img");
+    const homeHref = (nav.find((n) => n.key === "home") || {}).href || "/";
+    side.append(h("div", { class: "fx-brand" },
+      logo ? h("img", { src: logo.src, alt: "" }) : null,
+      h("a", { class: "fx-brand-name", href: homeHref, style: { color: "inherit", textDecoration: "none" } }, "Flex", h("span", { text: "+" }))));
+    const search = h("button", { class: "fx-side-search", type: "button", onclick: () => openPalette() }, icon("search"), "Search", kbd());
+    search.style.width = "calc(100% - 16px)";
+    side.append(search);
+
+    const navEl = h("nav", { class: "fx-nav" });
+    const folded = new Set(Array.isArray(settings.collapsed) ? settings.collapsed : []);
+    for (const g of GROUPS) {
+      const items = nav.filter((n) => n.group === g);
+      if (!items.length) continue;
+      const list = h("div", { class: "fx-group-items", id: "fx-g-" + g.toLowerCase() });
+      for (const it of items) {
+        const a = h("a", { class: "fx-item", href: it.href }, icon(it.icon), h("span", { text: it.label }));
+        if (it.key === page) a.setAttribute("aria-current", "page");
+        list.append(a);
+      }
+      const here = items.some((it) => it.key === page);
+      const grp = h("div", { class: "fx-group" });
+      if (g === "Overview") { grp.append(list); navEl.append(grp); continue; }
+      const open = here || !folded.has(g);
+      const label = h("button", { class: "fx-group-label", type: "button", "aria-expanded": String(open), "aria-controls": list.id },
+        h("span", { text: g }), h("span", { class: "fx-group-count", text: String(items.length) }), icon("chevron", "fx-chev"));
+      label.addEventListener("click", () => {
+        const now = label.getAttribute("aria-expanded") !== "true";
+        label.setAttribute("aria-expanded", String(now));
+        now ? folded.delete(g) : folded.add(g);
+        save({ collapsed: [...folded] });
+      });
+      grp.append(label, list);
+      navEl.append(grp);
+    }
+    side.append(navEl);
+
+    const foot = h("div", { class: "fx-side-foot" });
+    const pop = h("div", { class: "fx-pop", role: "menu", style: { bottom: "52px", left: "8px", right: "8px" } });
+    if (user.password) pop.append(h("a", { href: user.password.href, role: "menuitem" }, icon("password"), "Change password"));
+    pop.append(h("button", { type: "button", role: "menuitem", onclick: () => { toggleTheme(); closePop(); } }, icon("moon"), h("span", { class: "fx-theme-label", text: themeLabel() })));
+    pop.append(h("button", { type: "button", role: "menuitem", onclick: () => turnOff() }, icon("power"), "Use the original portal"));
+    if (user.logout) pop.append(h("hr"), h("a", { href: user.logout.href, role: "menuitem", class: "fx-danger" }, icon("logout"), "Log out"));
+    const btn = h("button", { class: "fx-user", type: "button", "aria-haspopup": "menu", "aria-expanded": "false" },
+      user.photo ? h("img", { class: "fx-avatar", src: user.photo, alt: "", onerror: (e) => e.target.replaceWith(initialAvatar(user.name)) }) : initialAvatar(user.name),
+      h("span", { class: "fx-user-text" }, h("span", { class: "fx-user-name", text: user.name || "Student" }), h("span", { class: "fx-user-sub", text: "Account and settings" })),
+      icon("updown"));
+    const closePop = () => { pop.removeAttribute("data-open"); btn.setAttribute("aria-expanded", "false"); };
+    btn.addEventListener("click", (e) => { e.stopPropagation(); const open = !pop.hasAttribute("data-open"); pop.toggleAttribute("data-open", open); btn.setAttribute("aria-expanded", String(open)); });
+    document.addEventListener("click", (e) => { if (!pop.contains(e.target)) closePop(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
+    foot.append(pop, btn);
+    side.append(foot);
+
+    const scrim = h("div", { id: "fx-side-scrim", "data-fx-own": "", onclick: () => toggleSide(false) });
+    document.body.append(side, scrim);
+  }
+  const initialAvatar = (name) => h("span", { class: "fx-avatar fx-avatar-letter", text: (String(name).trim()[0] || "S").toUpperCase() });
+  const toggleSide = (open) => { $("#fx-side").toggleAttribute("data-open", open); $("#fx-side-scrim").toggleAttribute("data-open", open); };
+  const kbd = () => h("span", { class: "fx-kbd", text: /Mac/.test(navigator.platform) ? "⌘K" : "Ctrl K" });
+
+  function buildTop(route) {
+    const top = h("header", { id: "fx-top", "data-fx-own": "" });
+    top.append(h("button", { class: "btn fx-btn-ghost fx-icon-btn fx-menu-btn", type: "button", "aria-label": "Open navigation", onclick: () => toggleSide(true) }, icon("menu")));
+    const label = route ? route[2] : txt($(".m-header-head h5")) || "Flex";
+    const crumbs = h("div", { class: "fx-crumbs" });
+    if (route && route[3] !== "Overview") crumbs.append(h("span", { class: "fx-root", text: route[3] }), icon("chevron", "fx-root"));
+    crumbs.append(h("span", { class: "fx-here", text: label }));
+    const end = h("div", { class: "fx-top-end" });
+    // Semester pickers: move forms that only hold auto-submitting selects into the title bar.
+    for (const form of $$("form", content)) {
+      const controls = $$("select, input:not([type=hidden]), textarea, button", form);
+      const selects = controls.filter((c) => c.tagName === "SELECT");
+      if (selects.length && selects.length === controls.length && selects.length <= 3 && selects.every((s) => /submit|location|href/i.test(s.getAttribute("onchange") || "") || s.form === form)) {
+        selects.forEach((s) => s.setAttribute("aria-label", s.id === "SemId" ? "Semester" : "Filter"));
+        end.append(form);
+      }
+    }
+    end.append(h("button", { class: "btn fx-btn-ghost fx-search-btn", type: "button", onclick: () => openPalette(), "aria-label": "Search pages" }, icon("search"), h("span", { text: "Search" }), kbd()));
+    top.append(crumbs, end);
+    $(".m-wrapper").prepend(top);
+  }
+
+  function pageHead(title, sub, plain) {
+    const head = h("header", { class: "fx-banner fx-rise" + (plain ? " fx-banner-plain" : ""), "data-fx-own": "" },
+      h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: title }), sub ? h("div", { class: "fx-page-sub", text: sub }) : null),
+      h("div", { class: "fx-banner-aside" }));
+    content.prepend(head);
+    return head;
+  }
+  const setSub = (head, s) => { let el = $(".fx-page-sub", head); if (!el) { el = h("div", { class: "fx-page-sub" }); head.firstChild.append(el); } el.textContent = s; };
+  const labelOf = (key) => (PAGES.find((p) => p[0] === key) || [])[2];
+
+  /* ---------------------------------------------------------------- Palette */
+  let palItems = [], palSel = 0;
+  const themeLabel = () => (root.dataset.fxTheme === "light" ? "Switch to dark theme" : "Switch to light theme");
+  function syncPaletteLabels() { $$(".fx-theme-label").forEach((e) => (e.textContent = themeLabel())); }
+  function toggleTheme() { save({ theme: root.dataset.fxTheme === "light" ? "dark" : "light" }); applyTheme(); syncPaletteLabels(); }
+  function turnOff() { save({ enabled: false }); location.reload(); }
+
+  function buildPalette(user) {
+    const scrim = h("div", { id: "fx-pal-scrim", "data-fx-own": "", onclick: () => closePalette() });
+    const input = h("input", { type: "text", placeholder: "Go to a page or run a command", "aria-label": "Search", autocomplete: "off", spellcheck: "false" });
+    const list = h("div", { class: "fx-pal-list", role: "listbox" });
+    const pal = h("div", { id: "fx-pal", "data-fx-own": "", role: "dialog", "aria-label": "Command palette" },
+      h("div", { class: "fx-pal-in" }, icon("search"), input, h("span", { class: "fx-kbd", text: "Esc" })), list,
+      h("div", { class: "fx-pal-foot" }, h("span", null, h("span", { class: "fx-kbd", text: "↑↓" }), " move"), h("span", null, h("span", { class: "fx-kbd", text: "Enter" }), " open")));
+    document.body.append(scrim, pal);
+
+    const commands = () => [
+      ...nav.map((n) => ({ group: "Pages", label: n.label, icon: n.icon, run: () => (location.href = n.href), current: n.key === page })),
+      { group: "Commands", label: themeLabel(), icon: root.dataset.fxTheme === "light" ? "moon" : "sun", run: toggleTheme },
+      { group: "Commands", label: settings.privacy ? "Show personal details" : "Blur personal details", icon: settings.privacy ? "eye" : "eyeoff", run: () => { save({ privacy: !settings.privacy }); applyPrivacy(); } },
+      { group: "Commands", label: "Use the original portal", icon: "power", run: turnOff },
+      ...(user.password ? [{ group: "Account", label: "Change password", icon: "password", run: () => (location.href = user.password.href) }] : []),
+      ...(user.logout ? [{ group: "Account", label: "Log out", icon: "logout", run: () => (location.href = user.logout.href) }] : []),
+    ];
+    const render = () => {
+      const q = input.value.trim().toLowerCase();
+      palItems = commands().filter((c) => !q || c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q));
+      palSel = Math.min(palSel, Math.max(0, palItems.length - 1));
+      list.replaceChildren();
+      if (!palItems.length) { list.append(h("div", { class: "fx-pal-empty", text: "No pages or commands match." })); return; }
+      let g = "";
+      palItems.forEach((c, i) => {
+        if (c.group !== g) { g = c.group; list.append(h("div", { class: "fx-pal-group", text: g })); }
+        const it = h("div", { class: "fx-pal-item", role: "option", "aria-selected": String(i === palSel), onclick: () => { closePalette(); c.run(); }, onmousemove: () => { if (palSel !== i) { palSel = i; mark(); } } },
+          icon(c.icon), h("span", { text: c.label }), c.current ? h("span", { class: "fx-tag", style: { marginLeft: "auto" }, text: "Current" }) : null);
+        list.append(it);
+      });
+    };
+    const mark = () => $$(".fx-pal-item", list).forEach((e, i) => { e.setAttribute("aria-selected", String(i === palSel)); if (i === palSel) e.scrollIntoView({ block: "nearest" }); });
+    input.addEventListener("input", () => { palSel = 0; render(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown") { palSel = (palSel + 1) % Math.max(1, palItems.length); mark(); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { palSel = (palSel - 1 + palItems.length) % Math.max(1, palItems.length); mark(); e.preventDefault(); }
+      else if (e.key === "Enter") { const c = palItems[palSel]; if (c) { closePalette(); c.run(); } e.preventDefault(); }
+      else if (e.key === "Escape") { closePalette(); e.preventDefault(); }
+    });
+    window.__fxOpenPalette = () => { input.value = ""; palSel = 0; render(); scrim.setAttribute("data-open", ""); pal.setAttribute("data-open", ""); input.focus(); };
+    window.__fxClosePalette = () => { scrim.removeAttribute("data-open"); pal.removeAttribute("data-open"); };
+    document.addEventListener("keydown", (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target || {}).tagName || "") || (e.target && e.target.isContentEditable);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); pal.hasAttribute("data-open") ? closePalette() : openPalette(); }
+      else if (e.key === "/" && !typing && !pal.hasAttribute("data-open")) { e.preventDefault(); openPalette(); }
+    });
+  }
+  const openPalette = () => window.__fxOpenPalette && window.__fxOpenPalette();
+  const closePalette = () => window.__fxClosePalette && window.__fxClosePalette();
+
+  /* ---------------------------------------------------------------- Shared readers */
+  const portletByTitle = (re, c = content) => $$(".m-portlet", c).find((p) => re.test(txt($(".m-portlet__head-text", p))));
+  function pairs(container) {
+    return $$("p, .col-md-2, .col-md-3", container).filter((p) => $(".m--font-boldest", p) && !p.querySelector("p")).map((p) => {
+      const kEl = $(".m--font-boldest", p);
+      const k = txt(kEl).replace(/:\s*$/, "");
+      const clone = p.cloneNode(true); clone.querySelector(".m--font-boldest").remove();
+      return { k, v: txt(clone), el: p };
+    });
+  }
+  const MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  const parseDates = (s) => Array.from(String(s).matchAll(/(\d{1,2})[-\s]([A-Za-z]{3})[A-Za-z]*[-\s,]+(\d{2,4})/g)).map((m) => {
+    const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return new Date(y, MONTHS[m[2].toLowerCase()] ?? 0, +m[1]);
+  }).filter((d) => !isNaN(d));
+  const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+  const days = (a, b) => Math.round((b - a) / 86400000);
+  const shortDate = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  const termNow = () => { const d = new Date(), m = d.getMonth(), y = d.getFullYear(); return (m <= 4 ? "Spring " : m <= 6 ? "Summer " : "Fall ") + y; };
+  function splitCourse(title) {
+    const m = String(title).match(/^([A-Z]{2,4}\d{3,4}[A-Z]?)\s*-\s*(.*?)(?:\s*\(([^)]*)\))?\s*$/);
+    return m ? { code: m[1], name: m[2], section: m[3] || "" } : { code: "", name: title, section: "" };
+  }
+  // Own rows only: nested layout tables (the challan page has one) must not leak into lookups.
+  const rowsOf = (table) => Array.from(table.tBodies).flatMap((b) => Array.from(b.rows)).filter((r) => r.cells.length && !(r.cells[0].tagName === "TH" && !table.tHead));
+  const headOf = (table) => { const r = (table.tHead && table.tHead.rows[0]) || Array.from(table.rows).find((x) => x.cells[0] && x.cells[0].tagName === "TH"); return r ? Array.from(r.cells) : []; };
+  const colIndex = (table, re) => headOf(table).findIndex((th) => re.test(txt(th)));
+  // Click the portal's own tab; if its script did not switch panes (e.g. a rewritten href), switch them directly.
+  function selectTab(tabs, panes, i) {
+    if (tabs[i]) tabs[i].click();
+    setTimeout(() => {
+      if (!panes[i] || panes[i].classList.contains("active")) return;
+      panes.forEach((p, j) => { p.classList.toggle("active", j === i); p.classList.toggle("show", j === i); });
+      tabs.forEach((t, j) => { t.classList.toggle("active", j === i); t.setAttribute("aria-selected", String(j === i)); });
+    }, 60);
+  }
+  const setTone = (el, pct) => el.classList.add(pct < 80 ? "fx-tone-low" : pct < 85 ? "fx-tone-mid" : "fx-tone-ok");
+  function meter(pct, mark) {
+    const m = h("div", { class: "fx-meter" }, h("i"));
+    if (mark != null) m.append(h("b", { style: { left: mark + "%" } }));
+    requestAnimationFrame(() => requestAnimationFrame(() => { m.firstChild.style.width = Math.max(0, Math.min(100, pct)) + "%"; }));
+    return m;
+  }
+  const stats = (items) => h("div", { class: "fx-stats fx-rise", "data-fx-own": "" }, items.filter(Boolean).map(([label, value, note, unit]) =>
+    h("div", { class: "fx-stat" }, h("div", { class: "fx-stat-label", text: label }), h("div", { class: "fx-stat-value" }, String(value), unit ? h("small", { text: unit }) : null), note ? h("div", { class: "fx-stat-note", text: note }) : null)));
+  const panel = (title, meta, body) => h("section", { class: "fx-panel fx-rise", "data-fx-own": "" },
+    h("div", { class: "fx-panel-head" }, h("div", { class: "fx-panel-title", text: title }), meta ? h("div", { class: "fx-panel-meta" }, meta) : null), body);
+  const after = (anchor, el) => anchor.after(el);
+
+  /* ---------------------------------------------------------------- Visual primitives */
+  const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, isFinite(v) ? v : 0));
+  const toneOf = (pct) => (pct < 80 ? "low" : pct < 85 ? "mid" : "ok");
+  const later = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
+  const aside = (head) => $(".fx-banner-aside", head);
+
+  // Ring gauge. pct 0..100, optional mark (e.g. the 80% line) drawn as a tick on the ring.
+  function ring(pct, o = {}) {
+    const size = o.size || 64, sw = o.stroke || 6, r = (size - sw) / 2, c = 2 * Math.PI * r, mid = size / 2;
+    const svg = svgEl("svg", { class: "fx-ring", viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true" });
+    svg.append(svgEl("circle", { class: "fx-ring-track", cx: mid, cy: mid, r, "stroke-width": sw }));
+    const arc = svgEl("circle", { class: "fx-ring-arc", cx: mid, cy: mid, r, "stroke-width": sw, transform: `rotate(-90 ${mid} ${mid})` });
+    arc.style.strokeDasharray = `0 ${c}`;
+    svg.append(arc);
+    if (o.mark != null) {
+      const a = (o.mark / 100) * 2 * Math.PI - Math.PI / 2, r1 = r - sw / 2 - 2, r2 = r + sw / 2 + 2;
+      svg.append(svgEl("line", { class: "fx-ring-mark", x1: mid + r1 * Math.cos(a), y1: mid + r1 * Math.sin(a), x2: mid + r2 * Math.cos(a), y2: mid + r2 * Math.sin(a) }));
+    }
+    if (!(clamp(pct) > 0)) arc.style.opacity = "0";
+    later(() => { arc.style.strokeDasharray = `${(clamp(pct) / 100) * c} ${c}`; });
+    const b = o.label != null ? h("b", { text: o.label }) : null;
+    if (b) countUp(b, String(o.label));
+    return h("div", { class: `fx-ring-wrap fx-tone-${o.tone || "ok"}`, style: { width: size + "px", height: size + "px", "--ring-fs": (o.fs || Math.round(size / 4.2)) + "px" } }, svg,
+      b ? h("div", { class: "fx-ring-label" }, b, o.sub ? h("span", { text: o.sub }) : null) : null);
+  }
+  // Counts the first number in a label up from zero, in step with the ring arc, so the size of the number reads as it fills.
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function countUp(el, label, ms = 1000) {
+    const m = label.match(/^(\D*?)(\d[\d,]*(?:\.\d+)?)(.*)$/);
+    if (!m || calm()) { el.textContent = label; return; }
+    const to = parseFloat(m[2].replace(/,/g, "")), dec = (m[2].split(".")[1] || "").length, comma = m[2].includes(",");
+    const show = (v) => { el.textContent = m[1] + (comma ? fmt(v, dec) : v.toFixed(dec)) + m[3]; };
+    show(0);
+    let t0 = 0;
+    const step = (t) => { t0 = t0 || t; const k = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - k, 4); show(to * e); if (k < 1) requestAnimationFrame(step); else el.textContent = label; };
+    later(() => requestAnimationFrame(step));
+  }
+  // Big number in a banner, for pages where a ring would only ever show an empty track.
+  const bigStat = (value, label) => h("div", { class: "fx-bigstat" }, (() => { const b = h("b"); countUp(b, String(value)); return b; })(), h("span", { text: label }));
+
+  // Line chart. series: [{values, cls, area, dash, dots, labels}], x labels, y domain, optional reference line and "now" marker.
+  // Drawn at the real card width so text stays 11px everywhere; lines draw left to right, points pop in after.
+  function lineChart(o) {
+    const W = Math.max(280, Math.min(1200, o.width || 600)), H = o.height || 190, P = { l: o.padL ?? 36, r: o.padR ?? 18, t: 22, b: 26 };
+    const n = o.labels.length, lo = o.lo, hi = o.hi;
+    const x = (i) => P.l + (i * (W - P.l - P.r)) / Math.max(1, n - 1);
+    const y = (v) => P.t + ((hi - v) * (H - P.t - P.b)) / Math.max(1e-9, hi - lo);
+    const svg = svgEl("svg", { class: "fx-chart", viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": o.aria || "Chart" });
+    const gid = "fx-g" + Math.random().toString(36).slice(2, 8);
+    const defs = svgEl("defs", {}), grad = svgEl("linearGradient", { id: gid, x1: "0", y1: "0", x2: "0", y2: "1" });
+    grad.append(svgEl("stop", { offset: "0", "stop-color": "var(--accent)", "stop-opacity": ".28" }), svgEl("stop", { offset: "1", "stop-color": "var(--accent)", "stop-opacity": "0" }));
+    defs.append(grad); svg.append(defs);
+    for (const v of o.ticks) {
+      svg.append(svgEl("line", { class: "grid", x1: P.l, x2: W - P.r, y1: y(v), y2: y(v) }));
+      const t = svgEl("text", { class: "axis" + (v === o.ref ? " here" : ""), x: P.l - 8, y: y(v) + 4, "text-anchor": "end" }); t.textContent = o.fmtY ? o.fmtY(v) : String(v); svg.append(t);
+    }
+    if (o.ref != null) {
+      svg.append(svgEl("line", { class: "ref", x1: P.l, x2: W - P.r, y1: y(o.ref), y2: y(o.ref) }));
+    }
+    if (o.marker != null && o.marker >= 0) {
+      svg.append(svgEl("line", { class: "now", x1: x(o.marker), x2: x(o.marker), y1: P.t - 6, y2: H - P.b }));
+    }
+    const every = Math.max(1, Math.ceil(n / Math.floor((W - P.l - P.r) / 56)));
+    o.labels.forEach((l, i) => {
+      if (i % every && i !== n - 1) return;
+      const t = svgEl("text", { class: "axis" + (i === o.marker ? " here" : ""), x: x(i), y: H - 6, "text-anchor": i === 0 ? "start" : i === n - 1 ? "end" : "middle" }); t.textContent = l; svg.append(t);
+    });
+    o.series.forEach((s, si) => {
+      const pts = s.values.map((v, i) => (v == null || !isFinite(v) ? null : [x(i), y(v), v, i])).filter(Boolean);
+      if (pts.length < 1) return;
+      const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ");
+      if (s.area) svg.append(svgEl("path", { class: "area", fill: `url(#${gid})`, d: `${d} L${pts[pts.length - 1][0].toFixed(1)} ${H - P.b} L${pts[0][0].toFixed(1)} ${H - P.b} Z`, style: `animation-delay:${0.5 + si * 0.2}s` }));
+      const line = svgEl("path", { class: "ln " + (s.cls || "") + (s.dash ? " dash" : ""), d, style: `animation-delay:${si * 0.25}s` });
+      svg.append(line);
+      if (!s.dash) later(() => { try { const L = Math.ceil(line.getTotalLength()); line.style.strokeDasharray = `${L} ${L}`; line.style.setProperty("--len", L); line.classList.add("draw"); } catch {} });
+      if (s.dots) pts.forEach((p, k) => {
+        svg.append(svgEl("circle", { class: "pt " + (s.cls || ""), cx: p[0], cy: p[1], r: 3.5, style: `animation-delay:${0.35 + (k / Math.max(1, pts.length)) * 0.9 + si * 0.25}s` }));
+      });
+      if (s.labels) pts.forEach((p, k) => {
+        if (!s.labels(p[2], p[3], k, pts.length)) return;
+        const t = svgEl("text", { class: "val", x: p[0], y: p[1] - 10, "text-anchor": p[3] === 0 ? "start" : p[3] === n - 1 ? "end" : "middle", style: `animation-delay:${0.6 + (k / Math.max(1, pts.length)) * 0.9}s` });
+        t.textContent = s.labels(p[2], p[3], k, pts.length); svg.append(t);
+      });
+    });
+    return svg;
+  }
+
+  // Dumbbell: class average (hollow) to you (filled). Your dot travels from the class average, so the gap is the motion.
+  function dumbbell(items) {
+    const list = h("div", { class: "fx-dumbbells" });
+    const axis = h("div", { class: "fx-db fx-db-axis", "aria-hidden": "true" }, h("span"), h("span", { class: "fx-db-scale" }, [0, 25, 50, 75, 100].map((v) => h("span", { style: { left: v + "%" }, text: String(v) }))), h("span"));
+    list.append(axis);
+    items.forEach((it, i) => {
+      const you = clamp(it.you), cls = clamp(it.cls), has = it.graded && isFinite(it.you);
+      const seg = h("i", { class: "fx-db-seg" }), dot = h("b", { class: "fx-db-you" }), ref = h("u", { class: "fx-db-cls" });
+      const row = h("button", { class: `fx-db fx-tone-${!has ? "none" : you >= cls ? "ok" : "mid"}`, type: "button", onclick: it.onclick, title: it.title || "", style: { "--i": i } },
+        h("span", { class: "fx-db-label", text: it.label }),
+        h("span", { class: "fx-db-track" }, has && isFinite(it.cls) ? ref : null, has ? seg : null, has ? dot : null),
+        h("span", { class: "fx-db-val" }, h("span", { text: has ? fmt(you, 0) + "%" : "–" }), has && isFinite(it.cls) ? h("small", { class: you >= cls ? "up" : "down", text: (you >= cls ? "+" : "−") + fmt(Math.abs(you - cls), 0) }) : null));
+      if (has) {
+        const c = isFinite(it.cls) ? cls : you;
+        ref.style.left = c + "%"; dot.style.left = (calm() ? you : c) + "%";
+        seg.style.left = Math.min(c, you) + "%"; seg.style.width = "0%"; if (you < c) seg.style.left = c + "%";
+        setTimeout(() => later(() => { dot.style.left = you + "%"; seg.style.left = Math.min(c, you) + "%"; seg.style.width = Math.abs(you - c) + "%"; }), 150 + i * 70);
+      }
+      list.append(row);
+    });
+    return list;
+  }
+
+  // Donut: segments {value, color, label}; segments sweep in one after another.
+  function donut(segs, o = {}) {
+    const size = o.size || 150, sw = o.stroke || 16, r = (size - sw) / 2, c = 2 * Math.PI * r, mid = size / 2, total = segs.reduce((s, x) => s + x.value, 0) || 1;
+    const svg = svgEl("svg", { class: "fx-donut", viewBox: `0 0 ${size} ${size}`, width: size, height: size, "aria-hidden": "true" });
+    svg.append(svgEl("circle", { class: "fx-ring-track", cx: mid, cy: mid, r, "stroke-width": sw }));
+    const gap = segs.length > 1 ? 2.5 : 0;
+    let acc = 0;
+    segs.forEach((s, i) => {
+      const len = Math.max(0, (s.value / total) * c - gap);
+      const arc = svgEl("circle", { class: "fx-donut-seg", cx: mid, cy: mid, r, "stroke-width": sw, transform: `rotate(${(acc / total) * 360 - 90} ${mid} ${mid})`, style: `stroke:${s.color};transition-delay:${i * 90}ms` });
+      arc.style.strokeDasharray = `0 ${c}`;
+      later(() => { arc.style.strokeDasharray = `${len} ${c}`; });
+      const t = svgEl("title", {}); t.textContent = `${s.label}: ${s.value}`; arc.append(t);
+      svg.append(arc); acc += s.value;
+    });
+    const b = h("b"); countUp(b, String(o.label ?? total));
+    return h("div", { class: "fx-donut-wrap", style: { width: size + "px", height: size + "px" } }, svg, h("div", { class: "fx-ring-label" }, b, o.sub ? h("span", { text: o.sub }) : null));
+  }
+
+  // Segment bar: one segment per part, sized by its weight; the fill inside is the share you earned.
+  function segbar(parts) {
+    const total = parts.reduce((s, p) => s + p.w, 0) || 1;
+    return h("span", { class: "fx-segbar" }, parts.map((p, i) => {
+      const fill = h("i", { class: `fx-tone-${p.tone || "ok"}` });
+      setTimeout(() => later(() => { fill.style.width = clamp(p.pct) + "%"; }), 200 + i * 120);
+      return h("span", { class: "fx-segbar-part", style: { flexGrow: String(p.w / total) }, title: p.title || "" }, fill);
+    }));
+  }
+
+  // Steps: a short horizontal timeline. steps {label, sub, state: done|now|todo|late}
+  function steps(list, progress) {
+    const doneTo = progress ?? list.reduce((k, s, i) => (s.state === "done" ? i : k), 0);
+    const el = h("div", { class: "fx-steps", style: { "--n": list.length } },
+      h("span", { class: "fx-steps-line" }, h("i")),
+      list.map((s, i) => h("div", { class: `fx-step ${s.state}`, style: { "--i": i } }, h("span", { class: "fx-step-dot" }), h("span", { class: "fx-step-label", text: s.label }), h("span", { class: "fx-step-sub", text: s.sub || "" }))));
+    later(() => { el.firstChild.firstChild.style.width = (100 * doneTo) / Math.max(1, list.length - 1) + "%"; });
+    return el;
+  }
+  // Card with an optional title row; "glow" adds the diffuse blue material.
+  const card = (title, meta, body, cls = "") => h("section", { class: `fx-card fx-rise ${cls}`, "data-fx-own": "" },
+    title ? h("div", { class: "fx-card-head" }, h("div", { class: "fx-card-title", text: title }), meta ? h("div", { class: "fx-card-meta" }, meta) : null) : null, body);
+  const legend = (items) => h("span", { class: "fx-legend" }, items.map(([cls, label]) => h("span", null, h("i", { class: cls }), label)));
+  // Fold portal content into a collapsed section. Not marked data-fx-own: it holds live portal nodes.
+  function fold(node, title, meta, open = false) {
+    const body = h("div", { class: "fx-disclosure-body fx-fold-body" });
+    const det = h("details", { class: "fx-disclosure fx-fold" },
+      h("summary", { "data-fx-own": "" }, icon("chevron", "fx-chev"), h("span", { class: "fx-sum-title", text: title }), meta ? h("span", { class: "fx-sum-meta", text: meta }) : null), body);
+    node.before(det); body.append(node); det.open = open;
+    return det;
+  }
+  const openFold = (det) => { if (det) { det.open = true; det.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); } };
+  // Vertical bar chart: items {label, value (0..100), tone, title, onclick}; optional reference line.
+  function vbars(items, o = {}) {
+    const plot = h("div", { class: "fx-vbars" + (items.length <= 4 ? " fx-vbars-wide" : ""), style: { "--n": items.length } });
+    if (o.line != null) plot.append(h("div", { class: "fx-vbars-line", style: { bottom: `calc(var(--plot-h) * ${o.line / 100} + var(--label-h))` } }, h("span", { text: o.lineLabel || o.line + "%" })));
+    items.forEach((it, i) => {
+      const fill = h("span", { class: "fx-vbar-fill" });
+      const b = h(it.onclick ? "button" : "div", { class: `fx-vbar fx-tone-${it.tone || "ok"}`, type: it.onclick ? "button" : null, title: it.title || "", onclick: it.onclick || null, style: { "--i": i } },
+        h("span", { class: "fx-vbar-val", text: it.text ?? fmt(it.value, 0) }), h("span", { class: "fx-vbar-track" }, fill), h("span", { class: "fx-vbar-label", text: it.label }));
+      later(() => { fill.style.height = clamp(it.value) + "%"; });
+      plot.append(b);
+    });
+    return plot;
+  }
+  // Horizontal comparison bars: {label, value, ref, text, onclick}
+  function hbars(items) {
+    const list = h("div", { class: "fx-hbars" });
+    items.forEach((it, i) => {
+      const fill = h("i");
+      const row = h(it.onclick ? "button" : "div", { class: `fx-hbar fx-tone-${it.tone || "ok"}`, type: it.onclick ? "button" : null, onclick: it.onclick || null, title: it.title || "", style: { "--i": i } },
+        h("span", { class: "fx-hbar-label", text: it.label }),
+        h("span", { class: "fx-hbar-track" }, fill, it.ref != null && isFinite(it.ref) ? h("b", { style: { left: clamp(it.ref) + "%" } }) : null),
+        h("span", { class: "fx-hbar-val", text: it.text }));
+      later(() => { fill.style.width = clamp(it.value) + "%"; });
+      list.append(row);
+    });
+    return list;
+  }
+
+  // Marks: the portal's Grand Total table is often empty (it waits on a server call). Fill it from the
+  // graded rows when it is, and show the total on the collapsed header. Hidden again if the portal fills it.
+  function grandTotal(pane, [total, got, avg], graded) {
+    const gt = $$(".card", pane).find((c) => /grand\s*total/i.test(txt($(".card-header", c))));
+    if (!gt || !graded || !(total > 0)) return;
+    const btn = $(".card-header .btn-link", gt), tbody = $("table tbody", gt);
+    if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum fx-cat-total", "data-fx-own": "", text: `${fmt(got, 2)} / ${fmt(total, 2)}` }));
+    if (!tbody || $("tr.fx-calc", tbody)) return;
+    const cells = [fmt(total, 2), fmt(got, 2), fmt(avg, 2), "–", "–", "–"];
+    tbody.append(h("tr", { class: "fx-calc", "data-fx-own": "", title: "Worked out by Flex+ from the graded items above" }, cells.map((c) => h("td", { class: "text-center fx-num", text: c }))));
+  }
+
+  /* ---------------------------------------------------------------- Page enhancers */
+  const ENHANCE = {
+    home() {
+      const uni = portletByTitle(/university/i), cal = portletByTitle(/calendar/i), per = portletByTitle(/personal/i),
+        con = portletByTitle(/contact/i), fam = portletByTitle(/family/i);
+      const uniPairs = uni ? pairs(uni) : [], perPairs = per ? pairs(per) : [], calPairs = cal ? pairs(cal) : [];
+      const fullName = (perPairs.find((p) => /^name$/i.test(p.k)) || {}).v || readUser().name || "";
+      const PREFIX = /^(muhammad|mohammad|muhammed|mohammed|mohd|m\.?|syed|sayed|hafiz|rana|malik|ch\.?|chaudhry|mian|sheikh)$/i;
+      const parts = fullName.split(/\s+/).filter(Boolean);
+      const first = parts.find((p) => !PREFIX.test(p)) || parts[0] || "";
+      const hr = new Date().getHours();
+      const greet = hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
+
+      const t0 = today();
+      const events = calPairs.map((p) => {
+        const ds = parseDates(p.v);
+        let state = "tbd", when = p.v; const start = ds[0], end = ds[1] || ds[0];
+        if (start) {
+          if (t0 < start) { const n = days(t0, start); state = "soon"; when = n === 1 ? "Tomorrow" : `In ${n} days`; }
+          else if (t0 > end) { state = "past"; when = "Ended"; }
+          else { const n = days(t0, end); state = "now"; when = n === 0 ? "Ends today" : `${n} day${n === 1 ? "" : "s"} left`; }
+        }
+        return { name: p.k, state, when, start, end };
+      });
+      const classes = events.find((e) => /class/i.test(e.name) && e.end && e.end > e.start);
+
+      // Hero (limb material) with the semester ring
+      const facts = h("div", { class: "fx-hero-facts" });
+      for (const p of uniPairs) {
+        if (/status/i.test(p.k)) facts.append(h("span", { class: "fx-fact" }, h("span", { class: "fx-status " + (/current|active|regular/i.test(p.v) ? "success" : "warning"), text: p.v || p.k })));
+        else if (p.v) facts.append(h("span", { class: "fx-fact" }, p.k, h("b", { text: p.v })));
+      }
+      let week = null, sub = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+      if (classes) {
+        const total = Math.max(1, Math.ceil(days(classes.start, classes.end) / 7));
+        const wk = clamp(Math.floor(days(classes.start, t0) / 7) + 1, 0, total);
+        const pct = clamp((100 * days(classes.start, t0)) / Math.max(1, days(classes.start, classes.end)));
+        if (classes.state === "now") week = { pct, label: String(wk), title: `Week ${wk} of ${total}`, sub: `Classes end ${shortDate(classes.end)}` };
+        else if (classes.state === "soon") week = { pct: 0, label: "0", title: "Before classes", sub: `Classes start ${shortDate(classes.start)}` };
+        else week = { pct: 100, label: String(total), title: "Semester done", sub: `Classes ended ${shortDate(classes.end)}` };
+      }
+      // Accent card: the only imagery on the page, holding the semester ring.
+      const weekCard = week ? h("div", { class: "fx-accent fx-week", style: { "--fx-img": "var(--fx-img-water)" } },
+        h("div", { class: "fx-float" }, ring(week.pct, { size: 56, stroke: 5, label: week.label, fs: 17 }),
+          h("span", { class: "fx-float-text" }, h("b", { text: week.title }), h("span", { text: week.sub })))) : null;
+      const hero = h("section", { class: "fx-hero fx-rise", "data-fx-own": "" },
+        h("div", { class: "fx-hero-main" }, h("h1", { class: "fx-hero-greet", text: first ? `${greet}, ${first}` : greet }), h("div", { class: "fx-hero-sub", text: sub }), uniPairs.length ? facts : null),
+        weekCard);
+      content.prepend(hero);
+      let anchor = hero;
+
+      // Shortcut tiles, each with a small gradient image
+      const TILES = { attendance: ["Trend and every course", "aqua"], marks: ["You against the class", "peach"], transcript: ["CGPA and grade mix", "sun"], gradereport: ["Your degree map", "violet"] };
+      const tiles = h("div", { class: "fx-tiles", "data-fx-own": "" });
+      ["attendance", "marks", "transcript", "gradereport"].forEach((k, i) => {
+        const n = nav.find((x) => x.key === k); if (!n) return;
+        tiles.append(h("a", { class: "fx-tile fx-rise", href: n.href, style: { "--i": i + 1, "--fx-img": `var(--fx-img-${TILES[k][1]})` } },
+          h("span", { class: "fx-tile-art" }, h("span", { class: "fx-tile-icon" }, icon(n.icon))),
+          h("span", { class: "fx-tile-text" }, h("span", { class: "fx-tile-title", text: n.label }), h("span", { class: "fx-tile-sub", text: TILES[k][0] })), icon("arrow", "fx-arrow")));
+      });
+      if (tiles.childElementCount) { after(anchor, tiles); anchor = tiles; }
+
+      // Calendar as a timeline
+      const dated = events.filter((e) => e.start), undated = events.filter((e) => !e.start);
+      if (events.length) {
+        const body = h("div", { class: "fx-gantt" });
+        if (dated.length) {
+          const lo = new Date(Math.min(...dated.map((e) => +e.start)) - 4 * 864e5), hi = new Date(Math.max(...dated.map((e) => +e.end)) + 4 * 864e5);
+          const pos = (d) => clamp((100 * (d - lo)) / (hi - lo));
+          const axis = h("div", { class: "fx-gantt-axis" });
+          for (let m = new Date(lo.getFullYear(), lo.getMonth() + 1, 1); m < hi; m = new Date(m.getFullYear(), m.getMonth() + 1, 1))
+            axis.append(h("span", { style: { left: pos(m) + "%" }, text: m.toLocaleDateString("en-GB", { month: "short" }) }));
+          const rowsBox = h("div", { class: "fx-gantt-rows" });
+          body.append(h("div", { class: "fx-gantt-row fx-gantt-head" }, h("span"), axis, h("span")), rowsBox);
+          const order = { now: 0, soon: 1, past: 2 };
+          dated.sort((a, b) => order[a.state] - order[b.state] || a.start - b.start).forEach((e, i) => {
+            const bar = h("span", { class: `fx-gantt-bar ${e.state}`, style: { left: pos(e.start) + "%", width: Math.max(1.2, pos(e.end) - pos(e.start)) + "%", "--i": i }, title: `${shortDate(e.start)} to ${shortDate(e.end)}` });
+            rowsBox.append(h("div", { class: `fx-gantt-row ${e.state}` }, h("span", { class: "fx-gantt-name", text: e.name }),
+              h("span", { class: "fx-gantt-track" }, bar), h("span", { class: "fx-gantt-when", text: e.when })));
+          });
+          if (t0 >= lo && t0 <= hi) rowsBox.append(h("div", { class: "fx-gantt-today", style: { "--x": pos(t0) } }, h("span", { text: "Today" })));
+        }
+        if (undated.length) body.append(h("div", { class: "fx-gantt-notes" }, undated.map((e) => h("span", { class: "fx-tag" }, `${e.name}: `, h("span", { style: { color: "var(--foreground)", marginLeft: "4px" }, text: e.when })))));
+        const c = card("Academic calendar", legend([["fx-l-now", "Open"], ["fx-l-soon", "Upcoming"], ["fx-l-past", "Ended"]]), body, "fx-glow");
+        c.style.setProperty("--i", 5);
+        after(anchor, c); anchor = c;
+      }
+
+      // Personal details: folded and blurred by default
+      if (per || con || fam) {
+        const kv = h("div", { class: "fx-kv", "data-fx-own": "" });
+        const SENS = /cnic|mobile|phone|email|address|dob|birth|postal|blood/i;
+        const addPairs = (title, list) => {
+          if (!list.length) return;
+          kv.append(h("div", { class: "fx-kv-group", text: title }));
+          for (const p of list) kv.append(h("div", { class: "fx-kv-item" }, h("span", { class: "fx-kv-k", text: p.k }), h("span", { class: "fx-kv-v" + (SENS.test(p.k) ? " fx-sensitive" : ""), text: p.v })));
+        };
+        addPairs("Personal", perPairs.filter((p) => !/^name$/i.test(p.k)));
+        if (con) for (const col of $$(".m-portlet__body .row > [class*='col-']", con)) {
+          const title = txt($("h5, h4, strong", col)).replace(/:\s*$/, "") || "Contact";
+          addPairs(/address$/i.test(title) ? title : `${title} address`, pairs(col));
+        }
+        const body = h("div", { class: "fx-disclosure-body" }, kv);
+        if (fam) { fam.classList.add("fx-family"); body.append(h("div", { class: "fx-kv-group", "data-fx-own": "", style: { margin: "18px 0 6px" }, text: "Family" }), fam); }
+        const eyeBtn = h("button", { class: "btn fx-btn-xs fx-btn-ghost", type: "button" });
+        const setEye = () => { eyeBtn.replaceChildren(icon(settings.privacy ? "eye" : "eyeoff"), settings.privacy ? "Show" : "Blur"); };
+        eyeBtn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); save({ privacy: !settings.privacy }); applyPrivacy(); setEye(); });
+        setEye();
+        const det = h("details", { class: "fx-disclosure fx-personal fx-fold fx-rise", style: { "--i": 6 } },
+          h("summary", { "data-fx-own": "" }, icon("chevron", "fx-chev"), h("span", { class: "fx-sum-title", text: "Personal details" }),
+            h("span", { class: "fx-sum-meta" }, h("span", { text: "Contact, address, family" }), eyeBtn)), body);
+        after(anchor, det);
+        [uni, cal, per, con].forEach((p) => p && p.classList.add("fx-hidden"));
+        applyPrivacy();
+      } else [uni, cal].forEach((p) => p && p.classList.add("fx-hidden"));
+      $$(".row", content).forEach((r) => { if (!r.closest("[data-fx-own], .fx-fold") && r.children.length && $$(":scope > [class*='col-']", r).every((c) => !c.querySelector(".m-portlet:not(.fx-hidden)") && c.querySelector(".m-portlet"))) r.classList.add("fx-hidden"); });
+    },
+
+    attendance() {
+      const portlet = $(".m-portlet--tabs", content) || $$(".m-portlet", content).find((p) => $(".tab-content", p));
+      const head = pageHead("Attendance");
+      if (!portlet) { setSub(head, "No registered courses for this semester."); return; }
+      const tabs = $$(".nav-tabs .nav-link", portlet), panes = $$(".tab-content > .tab-pane", portlet);
+      const courses = panes.map((pane, i) => {
+        const title = txt($$("h5", pane).find((e) => !e.closest(".progress")));
+        const bar = $(".progress-bar", pane);
+        let pct = bar ? num(txt(bar)) : NaN;
+        if (!isFinite(pct) && bar) pct = num(bar.style.width);
+        const table = $("table", pane);
+        const di = table ? colIndex(table, /date/i) : -1, hi = table ? colIndex(table, /duration|hours/i) : -1;
+        const recs = (table ? rowsOf(table) : []).map((tr) => {
+          const m = txt(tr.lastElementChild).toUpperCase().slice(0, 1), d = di >= 0 && tr.cells[di] ? parseDates(txt(tr.cells[di]))[0] : null;
+          const hrs = hi >= 0 && tr.cells[hi] ? num(txt(tr.cells[hi])) : 1;
+          return { m, d, hrs: isFinite(hrs) && hrs > 0 ? hrs : 1 };
+        });
+        const marks = recs.map((r) => r.m);
+        return { i, ...splitCourse(title), title, pct, marks, recs, a: marks.filter((m) => m === "A").length, l: marks.filter((m) => m === "L").length };
+      });
+      const low = courses.filter((c) => c.pct < 80);
+      const avg = courses.reduce((s, c) => s + (isFinite(c.pct) ? c.pct : 0), 0) / Math.max(1, courses.length);
+      setSub(head, low.length ? `${low.length} of ${courses.length} courses are below the 80% line.` : `All ${courses.length} courses are above the 80% line.`);
+      aside(head).append(ring(avg, { size: 104, stroke: 9, tone: toneOf(avg), mark: 80, label: fmt(avg, 0) + "%", sub: "average" }));
+      $$(".m-alert", content).filter((a) => /24 hours/i.test(txt(a)) && !a.querySelector("input, select, a")).forEach((a) => a.classList.add("fx-hidden"));
+
+      const log = fold(portlet, "Lecture log", "Every class, course by course");
+      const open = (i) => { selectTab(tabs, panes, i); openFold(log); };
+      // Attendance across the semester: hours attended so far (cumulative) and each week on its own, against the 80% line.
+      const all = courses.flatMap((c) => c.recs).filter((r) => r.d && /[PAL]/.test(r.m)).sort((a, b) => a.d - b.d);
+      let chart;
+      if (all.length >= 3) {
+        const start = all[0].d, wk = (d) => Math.floor(days(start, d) / 7);
+        const weeks = [];
+        for (const r of all) { const w = wk(r.d); (weeks[w] = weeks[w] || { at: 0, tot: 0 }); weeks[w].tot += r.hrs; if (r.m !== "A") weeks[w].at += r.hrs; }
+        let at = 0, tot = 0;
+        const cum = [], per = [];
+        for (let w = 0; w < weeks.length; w++) { const x = weeks[w]; if (x) { at += x.at; tot += x.tot; } cum.push(tot ? (100 * at) / tot : null); per.push(x && x.tot ? (100 * x.at) / x.tot : null); }
+        const body = h("div", { class: "fx-card-body" });
+        chart = card("Across the semester", legend([["fx-l-ok", "So far"], ["fx-l-dash", "That week"], ["fx-l-ref", "80% line"]]), body, "fx-glow");
+        head.after(chart);
+        const lo = Math.max(0, Math.floor(Math.min(60, ...per.filter(isFinite), ...cum.filter(isFinite)) / 10) * 10);
+        const ticks = []; for (let v = lo; v <= 100; v += lo <= 40 ? 20 : 10) ticks.push(v);
+        body.append(lineChart({ width: body.clientWidth - 36, height: 200, labels: weeks.map((_, w) => `W${w + 1}`), lo, hi: 100, ticks, fmtY: (v) => v + "%", ref: 80, refLabel: "80%", aria: "Attendance by week",
+          series: [{ values: per, cls: "soft", dash: true }, { values: cum, area: true, dots: true, labels: (v, i, k, n) => (k === n - 1 ? fmt(v, 0) + "%" : "") }] }));
+      } else {
+        chart = card("By course", legend([["fx-l-ok", "On track"], ["fx-l-low", "Below 80%"]]),
+          vbars(courses.map((c) => ({ label: c.code || c.name.slice(0, 6), value: c.pct, tone: toneOf(c.pct), title: `${c.name}: ${fmt(c.pct, 0)}%`, onclick: () => open(c.i) })), { line: 80, lineLabel: "80%" }), "fx-glow");
+        head.after(chart);
+      }
+      const grid = h("div", { class: "fx-cards", "data-fx-own": "" });
+      courses.forEach((c, k) => {
+        const dots = h("span", { class: "fx-dots", "aria-label": `${c.marks.length} classes` }, c.marks.map((m) => h("i", { class: "fx-dot-" + ({ P: "p", A: "a", L: "l" }[m] || "x"), title: { P: "Present", A: "Absent", L: "Late" }[m] || m })));
+        grid.append(h("button", { class: "fx-course fx-rise", type: "button", style: { "--i": k }, onclick: () => open(c.i) },
+          ring(c.pct, { size: 52, stroke: 5, tone: toneOf(c.pct), mark: 80, label: fmt(c.pct, 0), fs: 14 }),
+          h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name, title: c.title }), dots,
+            h("span", { class: "fx-course-meta", text: c.a || c.l ? [c.a ? `${c.a} absent` : "", c.l ? `${c.l} late` : ""].filter(Boolean).join(", ") : "No absences" }))));
+      });
+      chart.after(grid);
+      for (const pane of panes) for (const tr of $$("tbody tr", pane)) {
+        const cell = tr.lastElementChild; if (!cell || cell.dataset.fxDone) continue;
+        const v = txt(cell).toUpperCase(); const word = { P: "Present", A: "Absent", L: "Late" }[v];
+        cell.dataset.fxDone = "1"; if (!word) continue;
+        const target = $$("label, b", cell).pop() || cell;
+        target.textContent = word; target.classList.add("fx-pres", v.toLowerCase());
+        $$("td", tr).slice(0, -1).forEach((td) => td.classList.add("fx-num"));
+      }
+    },
+
+    marks() {
+      const portlet = $$(".m-portlet", content).find((p) => $(".tab-content", p));
+      const head = pageHead("Marks");
+      if (!portlet) { setSub(head, "No marks for this semester yet."); return; }
+      const tabs = $$(".nav-tabs .nav-link", portlet), panes = $$(".tab-content > .tab-pane", portlet);
+      const val = (tr, cls) => { const c = $("." + cls, tr); return c ? num(txt(c)) : NaN; };
+      const courses = panes.map((pane, i) => {
+        const cats = [];
+        for (const cardEl of $$(".card", pane)) {
+          const btn = $(".card-header .btn-link", cardEl);
+          const name = txt(btn).replace(/\s*[\d.]+\s*\/\s*[\d.]+$|\s*\d+ of \d+ graded$/, "");
+          let ce = 0, cp = 0, ca = 0, ro = 0, rt = 0, ra = 0, cg = 0, cn = 0;
+          for (const tr of $$("tr.calculationrow", cardEl)) {
+            const w = val(tr, "weightage"), o = val(tr, "ObtMarks"), t = val(tr, "GrandTotal"), a = val(tr, "AverageMarks");
+            cn++;
+            if (!isFinite(o) || !isFinite(t) || t <= 0) continue;
+            cg++; ro += o; rt += t; if (isFinite(a)) ra += a;
+            if (isFinite(w) && w > 0) { ce += (w * o) / t; cp += w; if (isFinite(a)) ca += (w * a) / t; }
+          }
+          if (btn && cn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum", "data-fx-own": "", text: cp ? `${fmt(ce, 2)} / ${fmt(cp, 2)}` : `${cg} of ${cn} graded` }));
+          if (cn) cats.push({ name, ce, cp, ca, ro, rt, ra, cg, cn });
+        }
+        const sum = (k) => cats.reduce((s, c) => s + c[k], 0);
+        const cp = sum("cp"), useW = cp > 0;
+        const you = useW ? (100 * sum("ce")) / cp : sum("rt") ? (100 * sum("ro")) / sum("rt") : NaN;
+        const cls = useW ? (100 * sum("ca")) / cp : sum("rt") ? (100 * sum("ra")) / sum("rt") : NaN;
+        grandTotal(pane, useW ? [cp, sum("ce"), sum("ca")] : [sum("rt"), sum("ro"), sum("ra")], sum("cg"));
+        return { i, ...splitCourse(txt($("h5", pane))), cats, you, cls, useW, earned: sum("ce"), possible: cp, graded: sum("cg") };
+      });
+      const withData = courses.filter((c) => c.graded > 0);
+      const avgYou = withData.reduce((s, c) => s + c.you, 0) / Math.max(1, withData.length);
+      const ahead = withData.filter((c) => c.you >= c.cls).length;
+      setSub(head, withData.length ? `Ahead of the class average in ${ahead} of ${withData.length} courses. Graded items only.` : "Nothing graded yet.");
+      aside(head).append(ring(avgYou, { size: 104, stroke: 9, label: fmt(avgYou, 0) + "%", sub: "of graded" }));
+
+      const all = fold(portlet, "All marks", "Every assessment, course by course");
+      const open = (i) => { selectTab(tabs, panes, i); openFold(all); };
+      const chart = card("You against the class", legend([["fx-l-ok", "You"], ["fx-l-cls", "Class average"]]),
+        dumbbell(courses.map((c) => ({ label: c.code || c.name, you: c.you, cls: c.cls, graded: c.graded > 0, title: c.name, onclick: () => open(c.i) }))), "fx-glow");
+      head.after(chart);
+      const grid = h("div", { class: "fx-cards fx-cards-wide", "data-fx-own": "" });
+      courses.forEach((c, k) => {
+        const parts = c.cats.filter((x) => x.cg).map((x) => {
+          const you = x.cp ? (100 * x.ce) / x.cp : (100 * x.ro) / x.rt, ref = x.cp ? (100 * x.ca) / x.cp : (100 * x.ra) / x.rt;
+          return { name: x.name, w: x.cp || x.rt, pct: you, tone: you >= ref ? "ok" : "mid", text: x.cp ? `${fmt(x.ce, 1)}/${fmt(x.cp, 1)}` : `${fmt(x.ro, 0)}/${fmt(x.rt, 0)}`, title: `${x.name}: you ${fmt(you, 0)}%, class ${fmt(ref, 0)}%` };
+        });
+        grid.append(h("button", { class: "fx-course fx-course-marks fx-rise", type: "button", style: { "--i": k }, onclick: () => open(c.i) },
+          h("span", { class: "fx-course-top" }, ring(c.you, { size: 48, stroke: 5, tone: c.graded ? (c.you >= c.cls ? "ok" : "mid") : "none", label: c.graded ? fmt(c.you, 0) : "–", fs: 13 }),
+            h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name }),
+              h("span", { class: "fx-course-meta", text: c.graded ? (c.useW ? `${fmt(c.earned, 1)} of ${fmt(c.possible, 1)} weighted marks so far` : "Not weighted yet") : "Nothing graded yet" }))),
+          parts.length ? segbar(parts) : null,
+          parts.length ? h("span", { class: "fx-parts" }, parts.map((p) => h("span", { class: `fx-part fx-tone-${p.tone}`, title: p.title }, h("i"), h("span", { class: "fx-part-name", text: p.name }), h("span", { class: "fx-part-val", text: p.text })))) : null));
+      });
+      chart.after(grid);
+      $$("td.ObtMarks, td.GrandTotal, td.AverageMarks, td.MinMarks, td.MaxMarks, td.weightage, td.StdDev, td[class*='totalCol']", portlet).forEach((td) => td.classList.add("fx-num"));
+    },
+
+    transcript() {
+      const head = pageHead("Transcript");
+      const metaP = $$(".m-portlet", content).find((p) => !$(".m-portlet__head", p) && pairs(p).length);
+      const meta = metaP ? pairs(metaP) : [];
+      if (metaP) metaP.classList.add("fx-hidden");
+      const portlet = portletByTitle(/transcript/i);
+      if (!portlet) { setSub(head, meta.map((p) => `${p.k} ${p.v}`).join(" · ")); return; }
+      portlet.classList.add("fx-transcript");
+      const blocks = $$(".m-section__content > .row > [class*='col-']", portlet).filter((b) => $("table", b));
+      const grades = {};
+      const sems = blocks.map((b) => {
+        const hdr = $(".row", b), term = txt($("h5, h4", b)), table = $("table", b);
+        const s = {}; for (const sp of $$("span", hdr || b)) { const m = txt(sp).match(/^([A-Za-z. ]+):\s*([\d.]+)$/); if (m) s[m[1].replace(/[^a-z]/gi, "").toLowerCase()] = parseFloat(m[2]); }
+        if (hdr) hdr.classList.add("fx-hidden");
+        const gi = colIndex(table, /^grade$/i), ci = colIndex(table, /^code$/i);
+        let n = 0;
+        for (const tr of rowsOf(table)) {
+          const tds = tr.cells; n++;
+          if (ci >= 0 && tds[ci]) tds[ci].classList.add("fx-code");
+          const g = gi >= 0 && tds[gi]; if (!g) continue;
+          const v = txt(g);
+          if (/^[A-D][+-]?$|^F$/.test(v)) grades[v] = (grades[v] || 0) + 1;
+          if (g.dataset.fxDone || !v) continue; g.dataset.fxDone = "1";
+          const cls = /^I$/i.test(v) ? "prog" : /^F$/i.test(v) ? "fail" : "done";
+          g.replaceChildren(h("span", { class: "fx-g " + cls, text: v, title: cls === "prog" ? "In progress" : "" }));
+        }
+        $$("tbody td.text-center", table).forEach((td) => td.classList.add("fx-num"));
+        const inProgress = !(s.sgpa > 0);
+        b.classList.add("fx-sem-col");
+        fold(table, term, inProgress ? `In progress, ${n} courses` : `SGPA ${fmt(s.sgpa, 2)} · ${s.crernd ?? "–"} credits earned`);
+        return { term, ...s, inProgress };
+      });
+      $$(".fx-transcript .fx-sem-col").forEach((c) => $(".fx-fold", c) && c.classList.add("fx-sem-col-folded"));
+      const done = sems.filter((s) => !s.inProgress), last = done[done.length - 1];
+      setSub(head, last ? `${last.crernd ?? "–"} credits earned over ${done.length} semester${done.length === 1 ? "" : "s"}. ${meta.filter((p) => /roll|batch/i.test(p.k)).map((p) => `${p.k} ${p.v}`).join(" · ")}` : "No graded semester yet.");
+      if (last) aside(head).append(ring((100 * last.cgpa) / 4, { size: 104, stroke: 9, label: fmt(last.cgpa, 2), sub: "CGPA" }));
+      const row = h("div", { class: "fx-split", "data-fx-own": "" });
+      let chartBody = null;
+      if (done.length >= 2) { chartBody = h("div", { class: "fx-card-body" }); row.append(card("CGPA over time", legend([["fx-l-ok", "CGPA"], ["fx-l-dash", "SGPA"]]), chartBody, "fx-glow")); }
+      const ORDER = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "F"];
+      const present = ORDER.filter((g) => grades[g]);
+      if (present.length) {
+        // Grade mix as a donut: one blue, brighter for higher letters; F stays red.
+        const LADDER = { "A+": "white 40%", A: "white 22%", "A-": "white 0%", "B+": "var(--surface-strong) 22%", B: "var(--surface-strong) 36%", "B-": "var(--surface-strong) 48%",
+          "C+": "var(--surface-strong) 58%", C: "var(--surface-strong) 66%", "C-": "var(--surface-strong) 73%", "D+": "var(--surface-strong) 79%", D: "var(--surface-strong) 84%" };
+        const shade = (g) => (/^F/.test(g) ? "var(--danger)" : `color-mix(in oklab, var(--accent), ${LADDER[g] || "var(--surface-strong) 50%"})`);
+        const total = present.reduce((s, g) => s + grades[g], 0);
+        const segs = present.map((g) => ({ value: grades[g], color: shade(g), label: g }));
+        row.append(card("Grade mix", null, h("div", { class: "fx-card-body fx-donut-row" }, donut(segs, { size: 148, stroke: 16, label: total, sub: "courses" }),
+          h("div", { class: "fx-donut-legend" }, present.map((g) => h("span", null, h("i", { style: { background: shade(g) } }), h("b", { text: g }), h("span", { text: String(grades[g]) }))))), "fx-glow"));
+      }
+      if (row.childElementCount) head.after(row);
+      if (chartBody) chartBody.append(chart(done, chartBody.clientWidth - 36));
+      // The portal's long MCA note moves under the semesters, set small.
+      $$(".m-alert, .alert", content).filter((a) => /modified class average|MCA/i.test(txt(a))).forEach((a) => { a.classList.add("fx-quiet-note"); portlet.after(a); });
+    },
+
+    studyplan() {
+      const head = pageHead("Study plan");
+      const portlet = $$(".m-portlet", content).find((p) => $("table", p));
+      if (!portlet) return;
+      portlet.classList.add("fx-studyplan");
+      const now = termNow().toLowerCase();
+      const sems = [];
+      for (const col of $$(".m-section__content > .row > [class*='col-']", portlet).filter((c) => $("table", c))) {
+        const t = $("table", col), h4 = $("h4", col);
+        const ci = colIndex(t, /crd|credit/i), ti = colIndex(t, /type/i), ki = colIndex(t, /code/i);
+        let cr = 0, n = 0;
+        for (const tr of rowsOf(t)) {
+          const tds = tr.cells; n++;
+          if (ci >= 0 && tds[ci]) { const v = num(txt(tds[ci])); if (isFinite(v)) cr += v; tds[ci].classList.add("fx-num"); }
+          if (ki >= 0 && tds[ki]) tds[ki].classList.add("fx-code");
+          if (ti >= 0 && tds[ti] && !tds[ti].dataset.fxDone) { tds[ti].dataset.fxDone = "1"; const v = txt(tds[ti]); if (v && !/^core$/i.test(v)) tds[ti].replaceChildren(h("span", { class: "fx-tag", text: v })); else tds[ti].style.color = "var(--text-muted)"; }
+        }
+        const term = txt($("small", h4)).replace(/[()]/g, ""), label = txt(h4).replace(/\(.*\)/, "").trim();
+        const current = term.toLowerCase() === now;
+        if (h4) h4.classList.add("fx-hidden");
+        const det = fold(t, `${label}${term ? " · " + term : ""}`, `${cr} credits, ${n} courses`, current);
+        if (current) det.classList.add("fx-current");
+        col.classList.add("fx-sem-col");
+        sems.push({ label, term, cr, current, det });
+      }
+      const ci = sems.findIndex((s) => s.current);
+      const total = sems.reduce((s, x) => s + x.cr, 0);
+      setSub(head, `${sems.length} semesters, ${total} credits${ci >= 0 ? `. You are in semester ${ci + 1}, ${sems[ci].term}.` : "."}`);
+      if (sems.length) aside(head).append(ring(ci >= 0 ? (100 * (ci + 1)) / sems.length : 0, { size: 104, stroke: 9, label: ci >= 0 ? `${ci + 1}/${sems.length}` : `${sems.length}`, sub: "semesters" }));
+      if (sems.length < 2) return;
+      // Credits climbing toward the degree total: solid up to this semester, dashed for the plan ahead.
+      const cum = []; sems.reduce((a, s) => (cum.push(a + s.cr), a + s.cr), 0);
+      const lab = ["Start", ...sems.map((s, i) => `S${i + 1}`)], vals = [0, ...cum], at = ci >= 0 ? ci + 1 : 0;
+      const body = h("div", { class: "fx-card-body" });
+      const c = card("Credits toward your degree", legend([["fx-l-ok", "Through this semester"], ["fx-l-dash", "Planned"]]), body, "fx-glow");
+      head.after(c);
+      const step = total > 100 ? 40 : 20, ticks = []; for (let v = 0; v <= total + step - 1; v += step) ticks.push(Math.min(v, Math.ceil(total / step) * step));
+      body.append(lineChart({ width: body.clientWidth - 36, height: 200, labels: lab, lo: 0, hi: Math.ceil(total / step) * step, ticks, marker: ci >= 0 ? at : null, aria: "Cumulative credits by semester",
+        series: [{ values: vals.map((v, i) => (i >= at ? v : null)), cls: "soft", dash: true, dots: false },
+          { values: vals.map((v, i) => (i <= at ? v : null)), area: true, dots: true, labels: (v, i) => (i === at && i > 0 ? `${v} of ${total}` : "") }] }));
+      const chips = h("div", { class: "fx-sem-chips" }, sems.map((s, i) => h("button", { type: "button", class: "fx-sem-chip " + (ci < 0 ? "" : i < ci ? "past" : i === ci ? "now" : "todo"), title: `${s.label} · ${s.term}`, onclick: () => openFold(s.det) },
+        h("b", { text: `S${i + 1}` }), h("span", { text: `${s.cr} cr` }))));
+      body.append(chips);
+    },
+
+    gradereport() {
+      const head = pageHead("Grade report");
+      const portlet = portletByTitle(/grade report/i) || $$(".m-portlet", content)[0];
+      const slot = h("div", { "data-fx-own": "" });
+      head.after(slot);
+      let folded = null, lastKey = "";
+      const update = () => {
+        const cols = $$("#TranscriptDivision table.tbl23", content);
+        if (!cols.length) return;
+        decorateGrades();
+        if (portlet && !folded) { portlet.classList.add("fx-gr-grid"); folded = fold(portlet, "Semester tables", "Every course with its grade"); }
+        const sems = cols.map((t23) => {
+          const wrap = t23.parentElement, ths = $$("th", t23);
+          const courses = $$("tbody tr", wrap).map((tr) => ({ name: txt(tr.cells[0]), cell: $("td[id^='Crs_']", tr) })).filter((x) => x.cell && x.name)
+            .map((x) => { const g = $(".fx-g", x.cell); const st = g ? (g.classList.contains("prog") ? "prog" : g.classList.contains("todo") ? "todo" : g.classList.contains("fail") ? "fail" : "done") : "todo"; return { ...x, st, grade: g ? txt(g) : "" }; });
+          return { name: txt(ths[0]), term: txt(ths[2]), courses };
+        });
+        const key = sems.map((s) => s.courses.map((c) => c.st + c.grade).join()).join("|");
+        if (key === lastKey) return; // same data: don't rebuild (and re-animate) the map
+        lastKey = key;
+        const n = { done: 0, prog: 0, todo: 0 };
+        sems.forEach((s) => s.courses.forEach((c) => (n[c.st === "fail" ? "done" : c.st]++)));
+        const all = n.done + n.prog + n.todo || 1;
+        setSub(head, `${n.done} of ${all} courses done, ${n.prog} in progress, ${n.todo} to go.`);
+        const a = aside(head); a.replaceChildren(ring((100 * n.done) / all, { size: 104, stroke: 9, label: fmt((100 * n.done) / all, 0) + "%", sub: "complete" }));
+        const map = h("div", { class: "fx-degmap" }, sems.map((s, i) => h("div", { class: "fx-degcol fx-rise", style: { "--i": i } },
+          h("div", { class: "fx-degcol-head" }, h("span", { text: `S${i + 1}` }), h("span", { class: "fx-degcol-term", text: s.term })),
+          h("div", { class: "fx-degcol-tiles" }, s.courses.map((c, k) => h("span", { style: { "--d": i * 70 + k * 30 + "ms" }, class: "fx-tile-g " + c.st, title: `${c.name}${c.grade ? ": " + c.grade : c.st === "prog" ? ": in progress" : ": not taken yet"}`, text: c.st === "done" || c.st === "fail" ? c.grade : "" }))))));
+        slot.replaceChildren(card("Degree map", legend([["fx-l-done", "Done"], ["fx-l-ok", "In progress"], ["fx-l-todo", "To take"]]), h("div", { class: "fx-card-body" }, map), "fx-glow"));
+      };
+      update(); LATE.push(update);
+    },
+
+    challan() {
+      const head = pageHead("Fee challan");
+      const portlet = $$(".m-portlet", content).find((p) => $("table", p));
+      if (!portlet) return;
+      portlet.classList.add("fx-challan");
+      const inner = $$("table", portlet).find((t) => !t.querySelector("table") && colIndex(t, /amount/i) >= 0);
+      const rows = [];
+      if (inner) {
+        const idx = { amount: colIndex(inner, /amount/i), gen: colIndex(inner, /generated/i), due: colIndex(inner, /due/i), status: colIndex(inner, /status/i) };
+        for (const tr of rowsOf(inner)) {
+          const tds = Array.from(tr.cells); const g = (k) => (idx[k] >= 0 && tds[idx[k]] ? txt(tds[idx[k]]) : "");
+          rows.push({ amount: num(g("amount")), gen: g("gen"), due: g("due"), status: g("status") });
+          if (idx.amount >= 0 && tds[idx.amount]) tds[idx.amount].classList.add("fx-num");
+        }
+        const wrap = h("div", { class: "fx-scroll-x", "data-fx-own": "" }); inner.before(wrap); wrap.append(inner);
+      }
+      const howCell = $$(".m-section__content > table > tbody > tr > td", portlet).find((td) => /kuickpay|paid using|bank/i.test(txt(td)) && !td.querySelector("table"));
+      if (howCell && !howCell.dataset.fxDone) {
+        howCell.dataset.fxDone = "1";
+        const kids = Array.from(howCell.childNodes); const wrap = h("div"); kids.forEach((k) => wrap.append(k));
+        howCell.removeAttribute("style"); howCell.append(wrap);
+        fold(wrap, "How to pay", "Kuickpay, internet banking, or a bank branch").classList.add("fx-howto-fold");
+        wrap.classList.add("fx-howto");
+      }
+      const latest = rows[0];
+      if (!latest) return;
+      const paid = /paid/i.test(latest.status) && !/unpaid/i.test(latest.status);
+      const gen = parseDates(latest.gen)[0], due = parseDates(latest.due)[0], t0 = today();
+      const left = due ? days(t0, due) : NaN;
+      setSub(head, paid ? `Your latest challan of Rs ${fmt(latest.amount)} is paid.` : `Rs ${fmt(latest.amount)} ${isFinite(left) ? (left < 0 ? `was due ${-left} days ago` : left === 0 ? "is due today" : `is due in ${left} days`) : "is due"}.`);
+      aside(head).append(ring(paid ? 100 : due && gen ? clamp((100 * days(gen, t0)) / Math.max(1, days(gen, due))) : 0, { size: 104, stroke: 9, tone: paid ? "good" : left < 0 ? "low" : "mid", label: paid ? "Paid" : isFinite(left) ? (left < 0 ? "Late" : `${left}d`) : "Due", sub: paid ? "settled" : "to due date" }));
+      if (gen && due) {
+        const st = steps([
+          { label: "Generated", sub: shortDate(gen), state: "done" },
+          { label: "Due", sub: shortDate(due), state: paid || left < 0 ? "done" : "now" },
+          paid ? { label: "Paid", sub: "Settled", state: "done" } : { label: left < 0 ? "Overdue" : "Not paid yet", sub: left < 0 ? `${-left} days late` : `${left} days left`, state: left < 0 ? "late" : "todo" },
+        ], paid || left < 0 ? 2 : clamp(days(gen, t0) / Math.max(1, days(gen, due)), 0, 1));
+        head.after(card(`Rs ${fmt(latest.amount)}`, h("span", { class: "fx-status " + (paid ? "success" : left < 0 ? "danger" : "warning"), text: latest.status || "Unpaid" }), h("div", { class: "fx-card-body" }, st), "fx-glow"));
+      }
+      $$("td.fx-num", portlet).forEach((td) => { const v = num(txt(td)); if (isFinite(v) && /rs/i.test(txt(td)) && !td.children.length && !td.dataset.fxRs) { td.dataset.fxRs = "1"; td.textContent = `Rs ${fmt(v)}`; } });
+    },
+
+    fees() {
+      const head = pageHead("Fee details");
+      const box = $("#sample_StdFeeDetail") || $$("[id^='rowStdDetailHeader_']")[0]?.parentElement;
+      if (!box) return;
+      box.classList.add("fx-fee-rows");
+      const labels = $$("[id^='rowStdDetailHeaderRow_'] b", box).map((b) => txt(b).toLowerCase());
+      const sem = $$("[id^='rowStdDetailHeader_']", box).filter((r) => /^rowStdDetailHeader_\d+$/.test(r.id)).map((r) => {
+        const vals = $$(".col-lg-1 p", r).map((p) => num(txt(p)));
+        const o = { term: txt($("label", r)) }; labels.forEach((l, i) => (o[l] = vals[i]));
+        return o;
+      });
+      $$("[id^='BtnhideshowInternal']", box).forEach((b) => { b.setAttribute("aria-label", "Show breakdown"); b.classList.add("fx-expander"); });
+      if (!sem.length) return;
+      const sum = (k) => sem.reduce((s, x) => s + (isFinite(x[k]) ? x[k] : 0), 0);
+      const due = sum("due"), paid = sum("collection"), bal = sum("balance");
+      setSub(head, `Rs ${fmt(paid)} paid across ${sem.length} semester${sem.length === 1 ? "" : "s"}. ${bal > 0 ? `Rs ${fmt(bal)} outstanding.` : "Nothing outstanding."}`);
+      aside(head).append(ring(due ? (100 * paid) / due : 100, { size: 104, stroke: 9, tone: bal > 0 ? "mid" : "good", label: fmt(due ? (100 * paid) / due : 100, 0) + "%", sub: "paid" }));
+      const max = Math.max(...sem.map((s) => s.due || 0), 1);
+      const chrono = sem.slice().reverse();
+      head.after(card("Fee by semester", legend([["fx-l-ok", "Paid"], ["fx-l-todo", "Outstanding"]]),
+        vbars(chrono.map((s) => ({ label: s.term, value: (100 * (s.due || 0)) / max, text: `Rs ${fmt((s.due || 0) / 1000, 0)}k`, tone: (s.balance || 0) > 0 ? "mid" : "ok", title: `${s.term}: Rs ${fmt(s.due)} due, Rs ${fmt(s.collection)} paid` }))), "fx-glow"));
+      const port = box.closest(".m-portlet"); if (port) fold(port, "Breakdown and payments", "Per-semester fees, challans, and payment dates");
+    },
+
+    plo() {
+      const head = pageHead("PLO report", null, true);
+      const check = () => {
+        const real = Array.from(content.children).filter((c) => !c.hasAttribute("data-fx-own") && c.offsetHeight > 0);
+        let empty = $(".fx-empty", content);
+        if (!real.length && !empty) {
+          empty = h("div", { class: "fx-empty fx-rise", "data-fx-own": "" },
+            h("div", { class: "fx-empty-title", text: "No attainment report yet" }),
+            h("div", { class: "fx-empty-text", text: "Your CLO and PLO attainment appears here once the portal publishes it for your courses." }),
+            (() => { const n = nav.find((x) => x.key === "marks"); return n ? h("a", { class: "btn btn-primary", href: n.href }, "View marks") : null; })());
+          head.after(empty);
+        } else if (real.length && empty) empty.remove();
+        setSub(head, real.length ? "Course and program learning outcome attainment." : "Nothing published for you yet.");
+      };
+      check(); LATE.push(check);
+    },
+
+    registration() {
+      const closed = $$(".alert-danger, .alert", content).find((a) => /not active|closed|not open/i.test(txt(a)));
+      const hasForm = $$("table, input[type=checkbox]", content).length > 0;
+      const head = pageHead("Course registration", null, closed && !hasForm);
+      const instBtn = $$("button, .btn", content).find((b) => /instruction/i.test(txt(b)));
+      if (closed && !hasForm) {
+        closed.classList.add("fx-hidden");
+        if (instBtn) instBtn.closest(".row")?.classList.add("fx-hidden");
+        const cal = nav.find((x) => x.key === "home");
+        head.after(h("div", { class: "fx-empty fx-rise", "data-fx-own": "" },
+          h("div", { class: "fx-empty-title", text: "Registration is closed" }),
+          h("div", { class: "fx-empty-text", text: `${txt(closed).replace(/\.$/, "")}. Registration dates are in the academic calendar on Home.` }),
+          h("div", { style: { display: "flex", gap: "8px", justifyContent: "center" } },
+            instBtn ? h("button", { class: "btn btn-primary", type: "button", onclick: () => instBtn.click() }, "Read instructions") : null,
+            cal ? h("a", { class: "btn", href: cal.href }, "Open calendar") : null)));
+        setSub(head, "Pick courses for next semester when registration opens.");
+      } else setSub(head, "Previous and missed courses are required. Labs drop together with their course.");
+    },
+
+    feedback() {
+      const head = pageHead("Course feedback", "Give feedback for each course when the window opens.");
+      const t = $$("table", content).find((x) => colIndex(x, /^status$/i) >= 0);
+      if (!t) return;
+      const si = colIndex(t, /^status$/i), rows = rowsOf(t).filter((r) => r.cells[si] && txt(r.cells[si])), sub = rows.filter((r) => /submitted|done|complete/i.test(txt(r.cells[si]))).length;
+      if (rows.length) { aside(head).append(ring((100 * sub) / rows.length, { size: 104, stroke: 9, tone: sub === rows.length ? "good" : "ok", label: `${sub}/${rows.length}`, sub: "submitted" })); setSub(head, sub === rows.length ? "Feedback is in for every course." : `${rows.length - sub} course${rows.length - sub === 1 ? "" : "s"} still need feedback.`); }
+    },
+    retake() {
+      const head = pageHead("Retake exam", "Apply for every course you need in one request. You can only submit once.");
+      const t = $$("table", content).find((x) => colIndex(x, /^status$/i) >= 0);
+      if (!t) return;
+      // The three notes (file size, appeals, one submission) fold away; their button stays inside.
+      const notes = $$(".m-alert, .alert", content).find((a) => /note\s*1/i.test(txt(a)) && !a.closest(".fx-fold"));
+      if (notes) fold(notes, "Before you apply", "File size, appeals, and one submission").classList.add("fx-notes-fold");
+      const si = colIndex(t, /^status$/i), rows = rowsOf(t).filter((r) => r.cells[si] && txt(r.cells[si])), applied = rows.filter((r) => !/not applied/i.test(txt(r.cells[si])) && txt(r.cells[si])).length;
+      aside(head).append(ring(rows.length ? (100 * applied) / rows.length : 0, { size: 104, stroke: 9, label: `${applied}/${rows.length}`, sub: "applied" }));
+    },
+    withdraw() {
+      const head = pageHead("Course withdraw", "Select courses, then start a request. Labs withdraw with their course.");
+      const t = $$("table", content).find((x) => colIndex(x, /course/i) >= 0);
+      if (t) {
+        const rows = rowsOf(t).filter((r) => r.cells.length > 3 && txt(r.cells[1])), cri = colIndex(t, /credit/i);
+        const cr = cri >= 0 ? rows.reduce((s, r) => s + (num(txt(r.cells[cri])) || 0), 0) : 0;
+        aside(head).append(h("div", { class: "fx-bigstats" }, bigStat(rows.length, "courses"), cr ? bigStat(cr, "credits") : null));
+      }
+    },
+    gradechange() {
+      const t = $$("table", content).find((x) => colIndex(x, /grade/i) >= 0);
+      const rows = t ? rowsOf(t).filter((r) => r.cells.length > 2 && txt(r)) : [];
+      if (!t || rows.length) { pageHead("Grade change", "Requests open for two weeks after grades are approved."); return; }
+      // No eligible courses: one calm empty state instead of a note plus a table of headers.
+      const head = pageHead("Grade change", "Ask for a review of an approved grade.", true);
+      const port = t.closest(".m-portlet"); if (port) port.classList.add("fx-hidden");
+      $$(".m-alert, .alert", content).filter((a) => /two weeks|grade change/i.test(txt(a)) && !a.querySelector("input, select, a[href]:not([href='#'])")).forEach((a) => a.classList.add("fx-hidden"));
+      const tr = nav.find((x) => x.key === "transcript");
+      head.after(h("div", { class: "fx-empty fx-rise", "data-fx-own": "" },
+        h("div", { class: "fx-empty-title", text: "No grades to change" }),
+        h("div", { class: "fx-empty-text", text: "None of your courses are open for a grade change. Requests open for two weeks after grades are approved." }),
+        tr ? h("a", { class: "btn btn-primary", href: tr.href }, "View transcript") : null));
+    },
+    password() { pageHead("Change password"); },
+  };
+
+  /* ---------------------------------------------------------------- Generic decorators (run on load and when the portal adds content) */
+  const LATE = [];
+  function decorateGrades() {
+    for (const td of $$("td[id^='Crs_'], td[id^='lab_']", content)) {
+      if (td.dataset.fxDone) continue;
+      const v = txt(td);
+      if (!v) continue;
+      td.dataset.fxDone = "1";
+      const cls = /^I$/i.test(v) ? "prog" : v === "-" ? "todo" : /^F$/i.test(v) ? "fail" : "done";
+      td.replaceChildren(h("span", { class: "fx-g " + cls, text: v === "-" ? "" : v, title: { prog: "In progress", todo: "Not taken yet", fail: "Failed", done: "" }[cls] }));
+      td.removeAttribute("style");
+    }
+    for (const td of $$("#TranscriptDivision td.text-left[style]", content)) {
+      if (/200\s*230\s*255|rgb\(200/i.test(td.getAttribute("style"))) td.classList.add("fx-elective-name");
+    }
+  }
+  const STATUS = [
+    [/not\s+applied|not\s+submitted|not\s+started/i, ""],
+    [/submitted|approved|accepted|paid|posted|registered|complete|success/i, "success"],
+    [/rejected|declined|failed|unpaid|overdue|cancel/i, "danger"],
+    [/pending|process|applied|review|waiting/i, "warning"],
+  ];
+  function decorate() {
+    for (const table of $$("table", content)) {
+      if (table.closest("[data-fx-own]") && !table.closest(".fx-disclosure, .fx-sem-block, .fx-scroll-x")) continue;
+      if (table.querySelector("table")) continue; // layout table, not data
+      const si = colIndex(table, /^status$/i), ni = colIndex(table, /^s\.?\s?no\.?$/i), ki = colIndex(table, /^code$/i), cri = colIndex(table, /^credits?$|^crdhrs$/i);
+      if (ni >= 0 && !table.dataset.fxSno) {
+        table.dataset.fxSno = "1";
+        for (const tr of table.rows) { const c = tr.cells[ni]; if (c && tr.cells.length > 2 && c.colSpan === 1) c.classList.add("fx-hidden"); }
+      }
+      if (!table.dataset.fxNw) {
+        table.dataset.fxNw = "1";
+        const rows = rowsOf(table), cols = headOf(table).length;
+        for (let i = 0; i < cols; i++) {
+          const vals = rows.map((r) => r.cells[i]).filter(Boolean);
+          if (vals.length && vals.every((c) => txt(c).length <= 14)) vals.forEach((c) => c.classList.add("fx-nw"));
+        }
+      }
+      for (const tr of rowsOf(table)) {
+        const tds = tr.cells;
+        if (ki >= 0 && tds[ki] && !$("a", tds[ki])) tds[ki].classList.add("fx-code");
+        if (cri >= 0 && tds[cri]) tds[cri].classList.add("fx-num");
+        const sc = si >= 0 && tds[si];
+        if (sc && !sc.dataset.fxDone && txt(sc) && !sc.querySelector("input, select, button, a")) {
+          sc.dataset.fxDone = "1";
+          const v = txt(sc); const tone = (STATUS.find(([re]) => re.test(v)) || [, ""])[1];
+          sc.replaceChildren(h("span", { class: "fx-status " + tone, text: v }));
+        }
+      }
+    }
+    for (const a of $$(".alert, .m-alert", content)) {
+      if (a.dataset.fxTone) continue;
+      const t = txt(a);
+      a.dataset.fxTone = "1";
+      const ic = $(".m-alert__icon", a);
+      if (ic && !ic.querySelector("svg")) ic.append(icon("info"));
+      if (/sorry|not active|closed|alert!/i.test(t) || a.classList.contains("alert-warning")) a.classList.add("fx-tone-warning");
+      else if (a.classList.contains("alert-danger")) a.classList.add("fx-tone-danger");
+    }
+    // One main button per card (APE rule B2): later blue buttons become secondary.
+    const MAIN = ".btn-primary, .btn-brand, .btn-info, .btn-success";
+    for (const body of $$(".m-portlet__body", content)) {
+      const mains = $$(MAIN, body).filter((b) => !b.closest("table, .modal, [data-fx-own]") && !/^BtnhideshowInternal/.test(b.id));
+      mains.slice(1).forEach((b) => b.classList.add("fx-secondary"));
+    }
+    // Side-by-side blue buttons in one cell or row (e.g. withdraw: request + download form): keep the first.
+    const groups = new Map();
+    for (const b of $$(MAIN, content)) { if (b.closest("[data-fx-own], .modal") || /^BtnhideshowInternal/.test(b.id)) continue; const k = b.parentElement; groups.set(k, [...(groups.get(k) || []), b]); }
+    for (const [parent, list] of groups) if (list.length > 1) { list.slice(1).forEach((b) => b.classList.add("fx-secondary")); parent.classList.add("fx-btn-group"); }
+    // Wide tables scroll inside their card instead of the page.
+    for (const t of $$(".m-portlet__body table, .modal-body table", content)) {
+      if (t.closest(".fx-scroll-x, .fx-sem-block, #TranscriptDivision") || t.parentElement.classList.contains("fx-scroll-x")) continue;
+      if (t.querySelector("table")) continue;
+      const w = h("div", { class: "fx-scroll-x" }); t.before(w); w.append(t);
+    }
+  }
+
+  function watch() {
+    let timer = 0;
+    const obs = new MutationObserver((muts) => {
+      if (muts.every((m) => Array.from(m.addedNodes).every((n) => n.nodeType !== 1 || n.closest?.("[data-fx-own]") || n.classList?.contains("fx-scroll-x")))) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch (e) { console.warn("[Flex+]", e); } }, 120);
+    });
+    obs.observe(content, { childList: true, subtree: true });
+    window.addEventListener("load", () => setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch {} }, 300), { once: true });
+  }
+
+  function applyPrivacy() { $$(".fx-personal").forEach((d) => d.classList.toggle("fx-masked", !!settings.privacy)); }
+
+  /* ---------------------------------------------------------------- CGPA chart */
+  function chart(sems, width) {
+    const vals = sems.flatMap((s) => [s.cgpa, s.sgpa]).filter(isFinite);
+    const lo = Math.max(0, Math.floor((Math.min(...vals) - 0.3) * 2) / 2), hi = Math.min(4, Math.ceil((Math.max(...vals) + 0.3) * 2) / 2);
+    const ticks = []; for (let v = Math.ceil(lo * 2) / 2; v <= hi + 1e-9; v += 0.5) ticks.push(v);
+    return lineChart({ width, height: 190, labels: sems.map((s) => s.term), lo, hi, ticks, fmtY: (v) => v.toFixed(1), aria: "CGPA and SGPA by semester",
+      series: [{ values: sems.map((s) => s.sgpa), cls: "soft", dash: true }, { values: sems.map((s) => s.cgpa), area: true, dots: true, labels: (v) => v.toFixed(2) }] });
+  }
+})();
