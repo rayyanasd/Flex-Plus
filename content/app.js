@@ -225,7 +225,9 @@
     for (const it of items) {
       if (it.sep) { el.append(h("span", { class: "fx-dock-sep", "aria-hidden": "true" })); btns.push(null); continue; }
       const btn = h(it.href ? "a" : "button", { class: "fx-dock-item", "aria-label": it.label, href: it.href || null, type: it.href ? null : "button", "aria-haspopup": "menu", "data-key": it.key },
-        h("span", { class: "fx-dock-tile" }, h("span", { class: "fx-dock-face" }, icon(it.icon))),
+        h("span", { class: "fx-dock-tile" }, h("span", { class: "fx-dock-face" }, it.key === "profile" && dockUser && dockUser.photo
+          ? h("img", { class: "fx-dock-photo", src: dockUser.photo, alt: "", draggable: "false", onerror: (e) => e.target.replaceWith(icon(it.icon)) })
+          : icon(it.icon))),
         it.active ? h("span", { class: "fx-dock-dot", "aria-hidden": "true" }) : null,
         h("span", { class: "fx-dock-label", "aria-hidden": "true", text: it.label }));
       if (it.active) btn.setAttribute("aria-current", "page");
@@ -938,6 +940,83 @@
     if (!reduced) { x.p = 0.62; y.p = -0.55; light.p = 1; slowUntil = performance.now() + 1400; write(); setTimeout(wake, 250); } else write();
   }
 
+  /* ---------------------------------------------------------------- Home headline: one message picked for the moment */
+  // Every message that fits right now goes in the pool with a weight; urgent ones weigh more. A different one shows on each visit.
+  function homePrompts({ first, events, classes, st, now }) {
+    const out = [], hey = first ? `Hey ${first}` : "Hey", name = first ? `, ${first}` : "";
+    const add = (id, kicker, text, w) => out.push({ id, kicker, text, w });
+    const hr = now.getHours(), dow = now.getDay(), t0 = today();
+    const inDays = (n) => (n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`);
+    const short = (s) => { const n = String(s || "").split(/\s*\/\s*|\s+-\s+(?!Lab)/)[0].trim(); return n.length > 38 ? n.slice(0, 36).trim() + "…" : n; };
+
+    // Greetings
+    const greet = hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : hr >= 17 && hr < 22 ? "Good evening" : null;
+    if (greet) add("greet", "", `${greet}${name}.`, 3);
+    if (hr >= 0 && hr < 5) add("late", hey, "Still up? Get some sleep.", 3);
+    if (hr >= 22) add("night", hey, "Late one tonight? Don't burn out.", 2);
+    if (dow === 5) add("friday", "", `Happy Friday${name}.`, 1.5);
+    if (dow === 0 || dow === 6) add("weekend", hey, "Enjoy the weekend.", 1.5);
+    if (dow === 1 && hr < 12) add("monday", hey, "New week. Let's get it.", 1.2);
+    add("welcome", "", `Welcome back${name}.`, 1);
+
+    // The semester itself
+    if (classes && classes.start && classes.end) {
+      const total = Math.max(1, Math.ceil(days(classes.start, classes.end) / 7));
+      const wk = clamp(Math.floor(days(classes.start, t0) / 7) + 1, 1, total), left = days(t0, classes.end);
+      if (classes.state === "soon") add("sem-soon", hey, `Classes start ${inDays(days(t0, classes.start))}.`, 3);
+      else if (classes.state === "past") add("sem-done", hey, "Classes are done. Good luck in your finals.", 3);
+      else if (left <= 0) add("sem-last-day", hey, "Last day of classes.", 4);
+      else if (left <= 7) add("sem-end", hey, "The semester is almost over.", 4);
+      else if (left <= 21) add("sem-close", hey, `${left} days of classes left.`, 2.5);
+      else if (wk <= 2) add("sem-new", hey, "New semester. Clean slate.", 3);
+      else if (wk === Math.ceil(total / 2)) add("sem-half", hey, "You're halfway through the semester.", 2.5);
+      else add("sem-week", "", `Week ${wk} of ${total}.`, 1);
+    }
+    // Portal windows: registration, withdrawal, feedback, retakes
+    for (const e of events) {
+      if (e === classes || !e.start) continue;
+      const n0 = e.name;
+      const [label, plural] = /withdraw/i.test(n0) ? ["Course withdrawal", false] : /regist/i.test(n0) ? ["Course registration", false]
+        : /feedback/i.test(n0) ? ["Course feedback", false] : /retake/i.test(n0) ? ["Retake requests", true] : /grade\s*change/i.test(n0) ? ["Grade change requests", true]
+        : [n0.replace(/^online\s+/i, "").replace(/^./, (c) => c.toUpperCase()), false];
+      const v = (one) => (plural ? one.replace(/s$/, "") : one);
+      if (e.state === "now") { const n = days(t0, e.end); add("open-" + n0, "Heads up", `${label} ${v("closes")} ${inDays(n)}.`, n <= 3 ? 4 : 2.5); }
+      else if (e.state === "soon") { const n = days(t0, e.start); if (n <= 10) add("soon-" + n0, "Heads up", `${label} ${v("opens")} ${inDays(n)}.`, 2); }
+    }
+
+    // Grades and attendance from the summary kept on this device
+    const courses = ((st.marks || {}).courses || []).filter((c) => c.graded > 0 && isFinite(c.you));
+    const nameOf = (code) => { const c = ((st.marks || {}).courses || []).find((x) => x.code === code); return c ? short(c.name) : code; };
+    const att = Object.entries(st.att || {}).filter(([, v]) => isFinite(v)).sort((a, b) => a[1] - b[1]);
+    if (att.length) {
+      const [code, pct] = att[0];
+      if (pct < 80) add("att-low", "Heads up", `${fmt(pct, 0)}% attendance in ${nameOf(code)}.`, pct < 75 ? 4 : 3);
+      else if (att.every(([, v]) => v >= 95)) add("att-perfect", `Nice${name}`, "You've barely missed a class.", 2);
+    }
+    const sems = st.sems || [], last = sems[sems.length - 1], est = egpa(st);
+    if (est && last && isFinite(last.cgpa)) {
+      if (est.gpa - last.cgpa >= 0.15) add("egpa-up", hey, "You're on track to beat your CGPA.", 2.5);
+      else if (last.cgpa - est.gpa >= 0.3) add("egpa-down", hey, "This semester is running below your CGPA. There's still time.", 2.5);
+    }
+    if (courses.length >= 2) {
+      const best = courses.slice().sort((a, b) => b.you - a.you)[0];
+      add("best", `Nice${name}`, `${fmt(best.you, 0)}% in ${short(best.name)}. Your best course.`, 1.5);
+      const vs = courses.filter((c) => isFinite(c.cls)), ahead = vs.filter((c) => c.you >= c.cls).length;
+      if (vs.length >= 3 && ahead >= Math.ceil(vs.length / 2)) add("ahead", hey, `You're ahead of the class in ${ahead} of ${vs.length} courses.`, 1.5);
+      const behind = vs.slice().sort((a, b) => (a.you - a.cls) - (b.you - b.cls))[0];
+      if (behind && behind.cls - behind.you >= 10) add("behind", "Heads up", `${short(behind.name)} is ${fmt(behind.cls - behind.you, 0)} points under the class average.`, 2);
+    }
+    for (const b of badgesOf(st).slice(0, 2)) add("badge-" + b.name, `Nice${name}`, `You've earned ${b.name}.`, 1.2);
+    return out;
+  }
+  function pickPrompt(pool, avoid) {
+    const list = pool.filter((p) => p.id !== avoid);
+    const from = list.length ? list : pool, total = from.reduce((s, p) => s + p.w, 0);
+    let r = Math.random() * total;
+    for (const p of from) { r -= p.w; if (r <= 0) return p; }
+    return from[from.length - 1];
+  }
+
   /* ---------------------------------------------------------------- Page enhancers */
   const ENHANCE = {
     home() {
@@ -975,40 +1054,13 @@
       }
 
       const stage = h("div", { class: "fx-hero-stage" }), info = h("div", { class: "fx-hero-info" });
+      const kicker = h("span", { class: "fx-prompt-kicker" }), line = h("h1", { class: "fx-page-title fx-prompt-text" });
+      const prompt = h("div", { class: "fx-prompt", title: "" }, kicker, line);
       const hero = h("section", { class: "fx-hero fx-rise", "data-fx-own": "" }, stage, info);
-      const side = h("div", { class: "fx-home-below", "data-fx-own": "" });
-      content.prepend(hero); hero.after(side);
-      info.append(h("div", { class: "fx-hero-head" },
-        h("h1", { class: "fx-page-title fx-hero-title", text: first ? `${greet}, ${first}` : greet }),
-        week ? h("div", { class: "fx-hero-week", title: week.sub }, ring(week.pct, { size: 22, stroke: 3 }), h("span", { text: week.title })) : null));
+      content.prepend(hero);
+      info.append(prompt);
 
-      // Calendar as a timeline
-      const dated = events.filter((e) => e.start), undated = events.filter((e) => !e.start);
-      if (events.length) {
-        const body = h("div", { class: "fx-gantt" });
-        if (dated.length) {
-          const lo = new Date(Math.min(...dated.map((e) => +e.start)) - 4 * 864e5), hi = new Date(Math.max(...dated.map((e) => +e.end)) + 4 * 864e5);
-          const pos = (d) => clamp((100 * (d - lo)) / (hi - lo));
-          const axis = h("div", { class: "fx-gantt-axis" });
-          for (let m = new Date(lo.getFullYear(), lo.getMonth() + 1, 1); m < hi; m = new Date(m.getFullYear(), m.getMonth() + 1, 1))
-            axis.append(h("span", { style: { left: pos(m) + "%" }, text: m.toLocaleDateString("en-GB", { month: "short" }) }));
-          const rowsBox = h("div", { class: "fx-gantt-rows" });
-          body.append(h("div", { class: "fx-gantt-row fx-gantt-head" }, h("span"), axis, h("span")), rowsBox);
-          const order = { now: 0, soon: 1, past: 2 };
-          dated.sort((a, b) => order[a.state] - order[b.state] || a.start - b.start).forEach((e, i) => {
-            const bar = h("span", { class: `fx-gantt-bar ${e.state}`, style: { left: pos(e.start) + "%", width: Math.max(1.2, pos(e.end) - pos(e.start)) + "%", "--i": i }, title: `${shortDate(e.start)} to ${shortDate(e.end)}` });
-            rowsBox.append(h("div", { class: `fx-gantt-row ${e.state}` }, h("span", { class: "fx-gantt-name", text: e.name }),
-              h("span", { class: "fx-gantt-track" }, bar), h("span", { class: "fx-gantt-when", text: e.when })));
-          });
-          if (t0 >= lo && t0 <= hi) rowsBox.append(h("div", { class: "fx-gantt-today", style: { "--x": pos(t0) } }, h("span", { text: "Today" })));
-        }
-        if (undated.length) body.append(h("div", { class: "fx-gantt-notes" }, undated.map((e) => h("span", { class: "fx-tag" }, `${e.name}: `, h("span", { style: { color: "var(--foreground)", marginLeft: "4px" }, text: e.when })))));
-        const c = card("Calendar", legend([["fx-l-now", "Open"], ["fx-l-soon", "Upcoming"], ["fx-l-past", "Ended"]]), body);
-        c.style.setProperty("--i", 2);
-        side.append(c);
-      }
-
-      // Every portal box on Home is replaced by the card and the calendar.
+      // Every portal box on Home is replaced by the card.
       $$(".m-portlet", content).forEach((p) => { if (!p.closest("[data-fx-own]")) p.classList.add("fx-hidden"); });
       $$(".row", content).forEach((r) => { if (!r.closest("[data-fx-own]") && r.querySelector(".m-portlet") && !r.querySelector(".m-portlet:not(.fx-hidden)")) r.classList.add("fx-hidden"); });
 
@@ -1018,6 +1070,17 @@
         const degree = get(/degree/i), roll = get(/roll/i), section = get(/section/i);
         const pos = ((degree.match(/\(([^)]+)\)/) || [])[1] || degree.replace(/^B\.?S\.?\s*/i, "") || "").slice(0, 4).toUpperCase();
         hero.dataset.tier = tier;
+        // Headline: a different message for the moment on each visit; clicking it shows another.
+        const pool = homePrompts({ first, events, classes, st, now: new Date() });
+        let shown = null;
+        const show = (pr, animate) => {
+          shown = pr;
+          const apply = () => { kicker.textContent = pr.kicker || ""; kicker.hidden = !pr.kicker; line.textContent = pr.text; prompt.classList.remove("fx-out"); };
+          if (animate && !calm()) { prompt.classList.add("fx-out"); setTimeout(apply, 180); } else apply();
+          try { chrome.storage.local.set({ homePrompt: pr.id }); } catch {}
+        };
+        try { chrome.storage.local.get({ homePrompt: "" }, (r) => show(pickPrompt(pool, r && r.homePrompt), false)); } catch { show(pickPrompt(pool, ""), false); }
+        prompt.addEventListener("click", () => show(pickPrompt(pool, shown && shown.id), true));
         stage.append(h("span", { class: "fx-hero-glow" }), playerCard({ photo: user.photo, name: first || fullName, fullName, ovr, pos, tier, attrs, badges, foot: [roll, section].filter(Boolean).join("   ") }));
         info.append(h("div", { class: "fx-attrs" }, attrs.map((a, i) => h(link(a.page) ? "a" : "div", { class: "fx-attr fx-rate-" + rateTone(a.value), href: link(a.page) || null, style: { "--i": i, "--v": isFinite(a.value) ? a.value : 0 } },
           h("span", { class: "fx-attr-name", text: a.name }),
