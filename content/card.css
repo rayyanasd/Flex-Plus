@@ -1,0 +1,163 @@
+/* Flex+ Home: player card with holographic foil, and the hero around it. Loaded after dock.css. */
+
+/* ---------------------------------------------------------------- Tiers (set on the card and the hero) */
+html.fx [data-tier] {
+  --fut-sparkle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cpath d='M30.3 117.2L40.5 117.5M30.3 118.4L36.2 120.8M29.8 119.4L37.3 125.6M29.3 120.6L35.7 130.8M27.8 121.2L28.7 126.6M26.6 120.2L25.2 127.7M25.5 120.0L21.0 127.7M24.0 119.8L17.0 125.6M24.2 118.2L14.6 121.5M24.0 117.2L12.8 117.5M23.2 115.7L15.2 112.7M23.7 114.3L17.6 109.1M25.4 113.9L22.0 107.5M26.3 112.8L25.2 107.7M27.8 113.3L29.0 105.7M29.2 113.5L31.9 108.8M29.7 115.1L36.0 109.7M30.8 116.0L42.6 112.2M103.0 142.0L109.4 141.9M102.5 142.7L107.0 144.1M103.0 143.6L106.1 145.6M102.1 144.0L106.5 149.2M101.5 144.5L104.5 151.3M100.7 144.6L101.7 153.2M100.1 144.9L99.3 150.9M99.5 144.3L96.4 151.4M98.3 144.6L94.7 148.8M98.3 143.5L94.0 146.4M97.9 142.9L91.7 144.9M97.0 142.0L90.6 141.9M98.1 141.4L93.9 140.2M97.9 140.5L95.0 138.7M99.0 140.2L95.5 136.0M99.2 139.5L96.3 133.5M100.1 139.8L98.8 131.4M101.0 139.1L102.3 132.0M101.8 139.0L105.1 131.7M102.4 139.9L106.1 135.8M102.8 140.5L107.5 137.4M103.7 141.0L108.7 139.4M110.5 18.4L116.8 18.2M111.5 19.1L118.0 20.5M110.4 19.6L115.9 22.2M109.9 20.0L116.7 25.9M109.7 20.9L113.1 26.3M109.0 20.6L111.4 26.4M108.6 21.8L109.2 25.9M107.8 22.0L107.3 28.0M107.1 21.3L105.9 24.9M106.1 21.4L101.6 27.8M106.2 20.1L101.5 24.1M105.2 20.1L99.7 23.1M105.5 19.0L100.4 20.2M104.5 18.3L96.7 18.1M104.9 17.5L97.7 15.6M105.5 17.1L100.4 14.6M106.4 17.0L101.8 13.2M106.3 15.8L101.1 8.7M106.9 15.1L103.8 7.1M107.9 15.7L107.5 10.5M108.4 16.0L108.9 10.6M109.4 15.2L112.3 7.9M109.9 15.8L114.4 9.3M110.4 16.3L116.6 10.4M111.1 17.0L116.5 14.3M111.4 17.5L116.4 16.2M-0.2 71.3L11.1 71.6M-0.6 72.8L15.0 78.0M0.6 74.9L13.0 82.8M-1.1 75.9L11.3 90.5M-2.3 77.0L1.3 84.3M-4.3 78.2L-3.3 86.7M-5.9 76.3L-9.3 96.8M-8.0 78.1L-10.9 84.7M-9.1 76.1L-19.9 89.2M-10.4 74.8L-25.2 84.5M-11.7 73.5L-28.7 79.1M-12.3 71.2L-25.5 71.0M-12.2 69.0L-20.2 66.4M-10.5 68.0L-26.1 58.6M-9.3 66.2L-20.0 53.2M-7.4 66.7L-14.6 51.9M-5.9 66.4L-8.9 49.3M-4.2 65.1L-1.7 48.1M-2.9 66.9L2.2 56.4M-2.0 67.4L7.2 56.0M1.0 67.0L7.2 62.6M2.3 69.0L15.4 64.9M181.0 71.3L195.4 71.6M182.1 73.8L196.1 78.9M180.6 76.3L187.8 82.8M178.7 77.9L186.9 92.2M175.9 76.2L178.8 90.3M174.1 76.6L172.8 86.3M171.2 77.4L162.2 92.6M169.7 75.8L158.4 85.9M168.0 74.0L151.1 80.7M167.2 71.4L155.9 71.7M167.6 68.6L152.3 63.0M170.2 67.5L159.0 58.6M172.2 66.7L165.7 55.7M174.2 66.6L171.7 50.7M175.7 66.6L178.0 53.3M178.1 65.8L182.6 58.3M180.5 66.9L195.2 55.5M180.0 69.2L188.6 65.8M55.4 23.5L73.6 24.0M54.7 25.0L67.9 28.8M53.4 26.4L63.2 32.7M52.0 27.3L64.2 42.1M50.7 27.5L55.2 36.9M49.7 29.7L51.4 39.7M48.1 28.3L46.9 37.4M46.0 28.6L37.6 45.3M45.5 26.9L34.0 40.0M42.2 27.2L34.0 32.0M41.6 25.6L28.4 29.8M43.4 23.3L29.5 23.3M43.5 21.7L26.4 16.4M44.8 20.6L37.0 15.1M43.7 17.6L35.6 8.2M46.1 17.9L39.3 3.8M47.8 16.8L46.0 3.1M50.0 15.9L51.7 6.0M50.8 18.4L55.1 8.3M53.3 18.3L59.3 11.8M55.2 19.5L69.1 11.3M54.9 21.2L71.6 15.6M53.5 203.2L72.4 202.7M55.0 205.4L65.1 208.7M53.4 206.2L65.2 213.4M52.7 207.7L60.2 215.9M51.6 210.3L56.5 222.1M49.9 210.8L51.5 220.7M48.1 207.9L46.3 221.6M46.1 208.9L41.9 218.2M45.7 206.8L37.5 216.2M43.9 206.6L36.7 211.6M43.4 205.1L32.8 208.6M42.5 203.3L26.0 203.2M42.2 201.3L25.6 196.2M43.9 200.3L27.2 189.8M44.1 198.3L34.2 187.5M45.5 196.9L37.8 181.6M47.8 196.5L45.6 180.1M49.4 197.1L50.9 183.6M51.8 197.0L59.0 182.1M53.5 197.8L63.2 186.8M53.2 200.5L60.9 195.7M54.1 201.6L63.2 198.6M106.1 113.0L118.4 113.0M105.4 114.2L125.7 119.1M105.0 115.5L118.8 123.4M105.2 117.3L118.5 129.5M103.6 117.7L113.5 132.9M103.1 119.4L108.1 131.8M101.0 118.0L102.9 138.5M100.0 117.9L98.2 135.2M98.3 119.3L94.3 130.6M96.5 118.7L87.7 131.1M95.9 117.4L85.6 127.1M95.9 115.2L84.9 120.5M93.7 114.7L82.9 117.4M93.3 113.0L73.9 113.1M94.9 111.6L85.3 109.2M95.4 110.3L86.7 105.8M94.6 107.7L80.6 95.3M96.1 106.7L85.6 91.8M98.6 108.3L91.4 91.2M99.7 107.1L97.5 91.3M101.3 107.3L102.6 97.1M102.7 107.0L109.2 89.3M103.5 108.6L115.2 91.4M105.2 109.0L118.3 97.7M105.8 110.2L114.8 105.4M106.2 111.5L118.7 108.3M-7.0 35.4L2.1 35.6M-5.7 37.0L3.0 40.1M-7.6 37.9L-1.5 42.9M-9.0 38.2L-2.0 49.3M-9.8 40.4L-8.6 46.9M-11.5 39.5L-12.6 46.5M-13.4 39.8L-19.2 50.1M-14.4 38.1L-24.3 46.0M-15.0 36.6L-25.8 40.1M-15.6 35.4L-24.3 35.7M-15.1 33.6L-22.2 30.8M-14.9 32.0L-19.4 28.5M-12.8 31.8L-17.0 24.6M-11.6 30.0L-12.7 23.4M-10.1 31.4L-8.1 21.1M-9.1 32.1L-5.3 25.5M-6.9 31.8L-0.4 26.1M-6.0 33.4L5.9 28.7M173.6 35.2L181.0 35.2M173.5 36.4L181.2 38.4M173.4 37.9L178.9 41.4M172.7 39.0L178.0 44.7M170.6 38.6L174.0 46.3M169.7 39.5L171.0 49.6M168.6 39.9L167.3 49.3M167.0 39.8L164.5 44.8M166.4 38.2L158.9 46.3M165.9 37.4L155.4 44.2M165.8 36.1L156.3 38.5M164.2 35.1L151.5 34.9M165.9 34.3L152.5 30.3M165.6 32.7L157.9 27.5M165.9 31.5L161.5 26.4M166.8 30.4L164.4 25.6M168.6 30.5L167.2 18.6M169.8 31.9L172.0 19.3M170.5 32.0L174.7 21.8M172.2 31.5L180.2 21.5M172.9 32.9L180.5 28.1M172.5 34.3L181.1 32.0' stroke='black' stroke-width='1' stroke-linecap='round'/%3E%3Cg fill='black'%3E%3Ccircle cx='170' cy='35' r='0.8'/%3E%3Ccircle cx='40' cy='108' r='0.6'/%3E%3Ccircle cx='97' cy='179' r='0.8'/%3E%3Ccircle cx='173' cy='116' r='0.6'/%3E%3Ccircle cx='86' cy='42' r='0.6'/%3E%3Ccircle cx='5' cy='74' r='1.1'/%3E%3Ccircle cx='55' cy='4' r='0.8'/%3E%3Ccircle cx='159' cy='116' r='0.6'/%3E%3Ccircle cx='46' cy='120' r='0.8'/%3E%3Ccircle cx='41' cy='6' r='0.8'/%3E%3Ccircle cx='129' cy='65' r='0.8'/%3E%3Ccircle cx='36' cy='143' r='1.1'/%3E%3Ccircle cx='152' cy='12' r='0.8'/%3E%3Ccircle cx='175' cy='56' r='0.6'/%3E%3Ccircle cx='42' cy='40' r='0.8'/%3E%3Ccircle cx='20' cy='112' r='1.1'/%3E%3Ccircle cx='34' cy='40' r='0.8'/%3E%3Ccircle cx='164' cy='10' r='1.1'/%3E%3Ccircle cx='26' cy='71' r='0.6'/%3E%3Ccircle cx='4' cy='107' r='0.8'/%3E%3Ccircle cx='9' cy='11' r='0.8'/%3E%3Ccircle cx='81' cy='128' r='0.8'/%3E%3Ccircle cx='132' cy='180' r='0.6'/%3E%3Ccircle cx='59' cy='33' r='1.1'/%3E%3Ccircle cx='134' cy='6' r='1.1'/%3E%3Ccircle cx='131' cy='151' r='0.8'/%3E%3Ccircle cx='80' cy='20' r='0.6'/%3E%3Ccircle cx='50' cy='63' r='0.6'/%3E%3Ccircle cx='101' cy='137' r='0.8'/%3E%3Ccircle cx='64' cy='148' r='0.8'/%3E%3Ccircle cx='16' cy='127' r='0.6'/%3E%3Ccircle cx='67' cy='166' r='0.6'/%3E%3Ccircle cx='58' cy='133' r='0.8'/%3E%3Ccircle cx='5' cy='74' r='1.1'/%3E%3Ccircle cx='138' cy='7' r='0.6'/%3E%3Ccircle cx='84' cy='145' r='0.6'/%3E%3Ccircle cx='46' cy='135' r='1.1'/%3E%3Ccircle cx='61' cy='49' r='1.1'/%3E%3Ccircle cx='8' cy='134' r='1.1'/%3E%3Ccircle cx='57' cy='50' r='0.6'/%3E%3C/g%3E%3C/svg%3E");
+  --fut-spectrum: linear-gradient(115deg, hsl(2, 100%, 73%), hsl(53, 100%, 69%), hsl(93, 100%, 69%), hsl(176, 100%, 76%), hsl(228, 100%, 74%), hsl(260, 100%, 76%), hsl(2, 100%, 73%));
+  --fut-holo-base: .16; --fut-holo-gain: .55;
+}
+html.fx [data-tier="gold"] {
+  --fut-bg: linear-gradient(162deg, #fff4bf 0%, #f4d567 20%, #dcab2e 50%, #ac7c15 78%, #7a540a 100%);
+  --fut-ink: #3d2a04; --fut-line: rgba(255, 255, 255, .26); --fut-edge: #fff3c4; --fut-hex: rgba(61, 42, 4, .88); --fut-hex-ink: #f7dc7a; --fut-glow: #e6b23a;
+}
+html.fx [data-tier="silver"] {
+  --fut-bg: linear-gradient(162deg, #ffffff 0%, #e4e8ef 22%, #b9c1ce 52%, #8c95a5 80%, #68717f 100%);
+  --fut-ink: #1d2430; --fut-line: rgba(255, 255, 255, .3); --fut-edge: #ffffff; --fut-hex: rgba(29, 36, 48, .86); --fut-hex-ink: #e8ecf2; --fut-glow: #9fb0c8;
+}
+html.fx [data-tier="bronze"] {
+  --fut-bg: linear-gradient(162deg, #f9d6b3 0%, #e0a26c 24%, #b9753f 55%, #8a4f24 80%, #5f3318 100%);
+  --fut-ink: #381a07; --fut-line: rgba(255, 255, 255, .22); --fut-edge: #ffe1c2; --fut-hex: rgba(56, 26, 7, .86); --fut-hex-ink: #f3c08f; --fut-glow: #c9814a;
+}
+html.fx [data-tier="holo"] {
+  --fut-bg: radial-gradient(120% 70% at 75% 0%, #7356e0 0%, transparent 58%), radial-gradient(90% 60% at 0% 100%, #18b3c6 0%, transparent 55%), linear-gradient(162deg, #1c1544 0%, #0e1026 58%, #05060f 100%);
+  --fut-ink: #fbe7a1; --fut-line: rgba(255, 255, 255, .08); --fut-edge: #f7d774; --fut-hex: rgba(251, 231, 161, .14); --fut-hex-ink: #fbe7a1; --fut-glow: #7c5cff;
+  --fut-holo-base: .5; --fut-holo-gain: .45;
+}
+
+/* ---------------------------------------------------------------- Card */
+html.fx .fut {
+  --pc-light-x: 50%; --pc-light-y: 50%; --pc-pointer-x: 50%; --pc-pointer-y: 50%; --pc-band-x: 50%; --pc-band-y: 50%;
+  --pc-reach: 0; --pc-rotate-x: 0deg; --pc-rotate-y: 0deg; --pc-shift-x: 0px; --pc-shift-y: 0px; --pc-tilt: 0; --pc-active: 0;
+  position: relative; flex: none; width: 300px; height: 431px; perspective: 900px; touch-action: pan-y; user-select: none; -webkit-tap-highlight-color: transparent;
+  font-family: var(--font-body);
+}
+html.fx .fut-body {
+  position: absolute; inset: 0; will-change: transform; transform: rotateX(var(--pc-rotate-x)) rotateY(var(--pc-rotate-y));
+  filter: drop-shadow(0 30px 34px rgba(0, 0, 0, .5)) drop-shadow(0 6px 10px rgba(0, 0, 0, .3));
+}
+html.fx .fut-face {
+  position: absolute; inset: 0; overflow: hidden; color: var(--fut-ink); isolation: isolate;
+  clip-path: path("M150 0C188 0 204 15 236 15C262 15 271 6 287 6Q300 6 300 20L300 378Q300 391 289 397L163 426Q150 431 137 426L11 397Q0 391 0 378L0 20Q0 6 13 6C29 6 38 15 64 15C96 15 112 0 150 0Z");
+}
+html.fx .fut-layer { pointer-events: none; position: absolute; inset: 0; }
+html.fx .fut-bg { background: radial-gradient(130% 95% at 50% 38%, transparent 52%, rgba(0, 0, 0, .3) 100%), linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .22) 34%, transparent 46%, transparent 62%, rgba(255, 255, 255, .12) 72%, transparent 82%), var(--fut-bg); }
+html.fx .fut-lines {
+  background: radial-gradient(110% 70% at 68% 0%, rgba(255, 255, 255, .38), transparent 62%), repeating-linear-gradient(118deg, transparent 0 21px, var(--fut-line) 21px 22px);
+  mix-blend-mode: soft-light;
+}
+html.fx .fut-photo-wrap {
+  position: absolute; z-index: 3; top: 40px; left: 100px; right: 18px; height: 226px; overflow: hidden; border-radius: 12px;
+  background: color-mix(in oklab, var(--fut-ink) 14%, transparent);
+  box-shadow: 0 0 0 2px var(--fut-edge), 0 0 0 3.5px color-mix(in oklab, var(--fut-ink) 40%, transparent), 0 12px 22px -10px rgba(0, 0, 0, .5);
+}
+html.fx .fut-photo-wrap::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 28px rgba(0, 0, 0, .28); background: linear-gradient(180deg, rgba(255, 255, 255, .1), transparent 30%); }
+html.fx .fut-photo {
+  display: block; width: calc(100% + 20px); height: calc(100% + 20px); margin: -10px; object-fit: cover; object-position: center 30%;
+  transform: translate3d(calc(var(--pc-shift-x) * -.9), calc(var(--pc-shift-y) * -.9), 0); filter: contrast(1.05) saturate(1.05);
+}
+html.fx .fut-photo-fallback { position: absolute; inset: 0; display: grid; place-items: center; font: 800 170px/1 "FX Display", var(--font-body); color: var(--fut-ink); opacity: .16; }
+html.fx .fut-holo {
+  z-index: 2; background-image: var(--fut-spectrum); background-size: 300% 300%; background-position: var(--pc-pointer-x) var(--pc-pointer-y);
+  -webkit-mask-image: var(--fut-sparkle); -webkit-mask-size: 180px 180px; -webkit-mask-position: calc(var(--pc-shift-x) * -2) calc(var(--pc-shift-y) * -2);
+  mask-image: var(--fut-sparkle); mask-size: 180px 180px; mask-position: calc(var(--pc-shift-x) * -2) calc(var(--pc-shift-y) * -2);
+  mix-blend-mode: color-dodge; opacity: calc(var(--fut-holo-base) + var(--pc-active) * var(--fut-holo-gain));
+}
+html.fx .fut-glitter {
+  z-index: 2; background: radial-gradient(farthest-corner circle at var(--pc-light-x) var(--pc-light-y), #fff 0%, rgba(255, 255, 255, .5) 35%, rgba(255, 255, 255, .15) 70%);
+  -webkit-mask-image: var(--fut-sparkle); -webkit-mask-size: 104px 104px; -webkit-mask-position: calc(37px + var(--pc-shift-x) * 3) calc(61px + var(--pc-shift-y) * 3);
+  mask-image: var(--fut-sparkle); mask-size: 104px 104px; mask-position: calc(37px + var(--pc-shift-x) * 3) calc(61px + var(--pc-shift-y) * 3);
+  mix-blend-mode: overlay; opacity: calc(.25 + var(--pc-active) * .6);
+}
+html.fx .fut-glare {
+  z-index: 5;
+  background: radial-gradient(farthest-corner circle at var(--pc-light-x) var(--pc-light-y), rgba(255, 255, 255, .6) 0%, rgba(255, 255, 255, .14) 28%, transparent 58%),
+    linear-gradient(115deg, transparent 38%, rgba(255, 255, 255, .28) 48%, transparent 58%);
+  background-size: 100% 100%, 260% 260%; background-position: 0 0, var(--pc-band-x) var(--pc-band-y);
+  mix-blend-mode: overlay; opacity: calc(.15 + var(--pc-active) * .85);
+}
+html.fx .fut-left { position: absolute; z-index: 3; left: 24px; top: 46px; width: 70px; display: flex; flex-direction: column; align-items: center; }
+html.fx .fut-ovr { font: 800 60px/.86 "FX Display", var(--font-body) !important; letter-spacing: -.01em; }
+html.fx .fut-pos { margin-top: 4px; font: 600 22px/1 "FX Display", var(--font-body); letter-spacing: .05em; }
+html.fx .fut-rule { width: 32px; height: 1.5px; margin: 11px 0 10px; background: currentColor; opacity: .35; }
+html.fx .fut-styles { display: flex; flex-direction: column; gap: 6px; }
+html.fx .fut-style {
+  display: grid; place-items: center; width: 28px; height: 31px; flex: none; background: var(--fut-hex); color: var(--fut-hex-ink);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+html.fx .fut-style svg { width: 14px; height: 14px; stroke-width: 2; }
+html.fx .fut-name {
+  position: absolute; z-index: 3; left: 18px; right: 18px; top: 276px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: 800 33px/1.05 "FX Display", var(--font-body); letter-spacing: .03em; text-transform: uppercase;
+}
+html.fx .fut-namerule { position: absolute; z-index: 3; left: 48px; right: 48px; top: 316px; height: 1.5px; background: currentColor; opacity: .3; }
+html.fx .fut-stats { position: absolute; z-index: 3; top: 321px; left: 30px; right: 30px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 1px; }
+html.fx .fut-stat { display: flex; align-items: baseline; justify-content: center; gap: 5px; }
+html.fx .fut-stat b { font: 800 24px/1.15 "FX Display", var(--font-body) !important; }
+html.fx .fut-stat span { font: 600 16px/1 "FX Display", var(--font-body); letter-spacing: .05em; opacity: .75; }
+html.fx .fut-foot { position: absolute; z-index: 3; top: 386px; left: 0; right: 0; text-align: center; white-space: pre; font: 500 10.5px/1 var(--font-mono); letter-spacing: .1em; opacity: .6; }
+html.fx .fut-edge { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+html.fx .fut-edge path { fill: none; vector-effect: non-scaling-stroke; }
+html.fx .fut-edge-out { stroke: var(--fut-edge); stroke-opacity: .7; stroke-width: 1.5; }
+html.fx .fut-edge-in { stroke: var(--fut-ink); stroke-opacity: .3; stroke-width: 1.4; }
+
+/* ---------------------------------------------------------------- Home hero */
+html.fx .fx-hero {
+  position: relative; display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 36px; align-items: center; margin-bottom: 16px;
+  padding: 28px 32px 28px 20px; border-radius: 28px; border: 1px solid var(--border); overflow: hidden;
+  background: radial-gradient(60% 95% at 16% 50%, color-mix(in oklab, var(--fut-glow, #888) 20%, transparent), transparent 72%), var(--surface);
+}
+html.fx .fx-hero::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(118deg, transparent 0 34px, color-mix(in oklab, var(--foreground) 2.5%, transparent) 34px 35px); }
+html.fx .fx-hero-stage { position: relative; z-index: 1; display: grid; place-items: center; min-height: 470px; }
+html.fx .fx-hero-glow { position: absolute; left: 50%; top: 50%; width: 300px; height: 300px; margin: -150px 0 0 -150px; border-radius: 50%; background: var(--fut-glow, #888); filter: blur(70px); opacity: .32; }
+html.fx .fx-hero-stage::after { content: ""; position: absolute; bottom: 4px; left: 50%; width: 220px; height: 24px; margin-left: -110px; border-radius: 50%; background: rgba(0, 0, 0, .5); filter: blur(14px); }
+html.fx .fx-hero-info { position: relative; z-index: 1; min-width: 0; display: grid; gap: 12px; }
+html.fx .fx-hero-head { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; margin-bottom: 8px; }
+html.fx .fx-hero-title { margin: 0 !important; font-size: 34px !important; letter-spacing: -.02em; }
+html.fx .fx-hero-week { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 13px 0 6px; border-radius: 99px; background: var(--surface-muted); border: 1px solid var(--border); font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+html.fx .fx-hero-week .fx-ring { flex: none; }
+html.fx .fx-attrs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html.fx .fx-attr {
+  --rate: var(--text-muted); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; gap: 10px;
+  padding: 14px 16px 16px; border-radius: 16px; background: var(--surface-raised); border: 1px solid var(--border);
+  color: var(--foreground) !important; text-decoration: none !important; transition: border-color .15s, transform .2s var(--ease-enter, ease);
+  animation: fx-rise .5s var(--ease-enter, ease) both; animation-delay: calc(var(--i) * 50ms + 120ms);
+}
+html.fx a.fx-attr:hover { border-color: var(--border-strong); transform: translateY(-1px); }
+html.fx .fx-attr-name { font-size: 13px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.fx .fx-attr-raw { font: 400 12px/1 var(--font-mono); color: var(--text-muted); }
+html.fx .fx-attr-val { font: 800 32px/.9 "FX Display", var(--font-body) !important; color: var(--rate); min-width: 2ch; text-align: right; }
+html.fx .fx-attr-bar { grid-column: 1 / -1; height: 4px; border-radius: 99px; overflow: hidden; background: color-mix(in oklab, var(--foreground) 8%, transparent); }
+html.fx .fx-attr-bar i { display: block; height: 100%; width: calc(var(--v) * 1%); border-radius: inherit; background: var(--rate); transform-origin: left; animation: fx-attr-grow 1s var(--ease-enter, ease) both; animation-delay: calc(var(--i) * 60ms + 250ms); }
+@keyframes fx-attr-grow { from { transform: scaleX(0); } }
+html.fx .fx-rate-top { --rate: #3fcf7f; } html.fx .fx-rate-good { --rate: #a6d75b; } html.fx .fx-rate-mid { --rate: #f2a93b; } html.fx .fx-rate-low { --rate: #f06a5f; }
+html.fx[data-fx-theme="light"] .fx-rate-top { --rate: #17985a; } html.fx[data-fx-theme="light"] .fx-rate-good { --rate: #5f9a1f; }
+html.fx[data-fx-theme="light"] .fx-rate-mid { --rate: #cf7f0a; } html.fx[data-fx-theme="light"] .fx-rate-low { --rate: #d0433a; }
+html.fx .fx-styles-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+html.fx .fx-style-row { --t: var(--cat-8); display: flex; align-items: center; gap: 12px; min-width: 0; padding: 11px 14px; border-radius: 16px; background: var(--surface-raised); border: 1px solid var(--border); }
+html.fx .fx-style-row .fut-style { width: 32px; height: 36px; background: color-mix(in oklab, var(--t) 20%, transparent); color: var(--t); }
+html.fx .fx-style-row .fut-style svg { width: 16px; height: 16px; }
+html.fx .fx-style-text { min-width: 0; display: grid; gap: 2px; }
+html.fx .fx-style-text b { font-size: 14px; font-weight: 500; }
+html.fx .fx-style-text span { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.fx .fut-tone-amber { --t: var(--cat-3); } html.fx .fut-tone-blue { --t: var(--cat-1); } html.fx .fut-tone-violet { --t: var(--cat-2); }
+html.fx .fut-tone-green { --t: var(--cat-5); } html.fx .fut-tone-teal { --t: var(--cat-6); } html.fx .fut-tone-pink { --t: var(--cat-4); } html.fx .fut-tone-gray { --t: var(--cat-8); }
+html.fx .fx-home-below { display: grid; gap: 16px; }
+html.fx .fx-home-below .fx-card { margin: 0; }
+
+@media (max-width: 980px) {
+  html.fx .fx-hero { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px 16px; background: radial-gradient(90% 40% at 50% 22%, color-mix(in oklab, var(--fut-glow, #888) 20%, transparent), transparent 72%), var(--surface); }
+  html.fx .fx-hero-info { display: contents; }
+  html.fx .fx-hero-head { order: -1; margin: 0; position: relative; z-index: 1; }
+  html.fx .fx-attrs { order: 1; position: relative; z-index: 1; }
+  html.fx .fx-styles-list { order: 2; position: relative; z-index: 1; }
+  html.fx .fx-hero-stage { min-height: 450px; }
+}
+@media (max-width: 640px) {
+  html.fx .fx-hero { border-radius: 22px; padding: 16px 12px; }
+  html.fx .fx-hero-title { font-size: 26px !important; }
+  html.fx .fx-attrs { gap: 8px; }
+  html.fx .fx-attr { padding: 12px; gap: 8px; }
+  html.fx .fx-attr-raw { display: none; }
+  html.fx .fx-attr-val { font-size: 28px !important; }
+  html.fx .fx-styles-list { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

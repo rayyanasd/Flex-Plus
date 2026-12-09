@@ -833,28 +833,63 @@
     return out.slice(0, 4);
   }
 
-  /* ---------------------------------------------------------------- Profile card (port of React Bits <ProfileCard />: tilt, glare, holographic foil) */
-  const PC_SPECTRUM = "repeating-linear-gradient(0deg, hsl(2, 100%, 73%) 5%, hsl(53, 100%, 69%) 10%, hsl(93, 100%, 69%) 15%, hsl(176, 100%, 76%) 20%, hsl(228, 100%, 74%) 25%, hsl(260, 100%, 76%) 30%, hsl(2, 100%, 73%) 35%)";
-  const PC_BARS = "repeating-linear-gradient(-45deg, #0e152e 0%, hsl(180, 10%, 60%) 3.8%, hsl(180, 29%, 66%) 4.5%, hsl(180, 10%, 60%) 5.2%, #0e152e 10%, #0e152e 12%)";
-  const PC_FALLOFF = "radial-gradient(farthest-corner circle at var(--pc-pointer-x) var(--pc-pointer-y), hsla(0, 0%, 0%, 0.1) 12%, hsla(0, 0%, 0%, 0.15) 20%, hsla(0, 0%, 0%, 0.25) 120%)";
-  function profileCard(o) {
-    const layer = (cls, style) => { const e = h("span", { class: "pc-layer " + cls }); if (style) e.style.cssText += style; return e; };
-    const photo = h("div", { class: "pc-photo-wrap" });
-    const fallback = () => photo.replaceChildren(h("span", { class: "pc-photo-fallback", text: initialAvatar(o.name).textContent }));
-    if (o.photo) { const img = h("img", { class: "pc-photo", src: o.photo, alt: o.name || "", draggable: "false" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); }
+  /* ---------------------------------------------------------------- Player card: a football-style card with holographic foil, tilt from <ProfileCard /> */
+  // Ratings run 40 to 99 like a player card. GPAs are out of 4, everything else is a percentage.
+  const rate = (v, max) => (isFinite(v) && v !== null ? clamp(Math.round(40 + (59 * v) / max), 1, 99) : NaN);
+  function attributesOf(st) {
+    const sems = st.sems || [], last = sems[sems.length - 1] || {};
+    const marks = ((st.marks || {}).courses || []).filter((c) => c.graded > 0);
+    const avg = (l) => (l.length ? l.reduce((s, v) => s + v, 0) / l.length : NaN);
+    const cat = (re) => avg(marks.flatMap((c) => (c.cats || []).filter((k) => re.test(String(k.name).trim()) && isFinite(k.pct)).map((k) => k.pct)));
+    const est = egpa(st), att = avg(Object.values(st.att || {}).filter(isFinite)), quiz = cat(/quiz/i), exam = cat(/sessional|mid|final/i);
+    const gpa = (v) => (isFinite(v) ? fmt(v, 2) : "");
+    const pct = (v) => (isFinite(v) ? fmt(v, 0) + "%" : "");
+    return [
+      { key: "CGP", name: "CGPA", value: rate(last.cgpa, 4), raw: gpa(last.cgpa), page: "transcript", w: 3 },
+      { key: "SGP", name: "SGPA", value: rate(last.sgpa, 4), raw: gpa(last.sgpa), page: "transcript", w: 1 },
+      { key: "EGP", name: "Estimated GPA", value: rate(est && est.gpa, 4), raw: gpa(est && est.gpa), page: "marks", w: 2 },
+      { key: "ATT", name: "Attendance", value: rate(att, 100), raw: pct(att), page: "attendance", w: 1 },
+      { key: "QUZ", name: "Quizzes", value: rate(quiz, 100), raw: pct(quiz), page: "marks", w: 1 },
+      { key: "EXM", name: "Exams", value: rate(exam, 100), raw: pct(exam), page: "marks", w: 1 },
+    ];
+  }
+  function overall(attrs) {
+    const got = attrs.filter((a) => isFinite(a.value));
+    if (!got.length) return NaN;
+    return Math.round(got.reduce((s, a) => s + a.value * a.w, 0) / got.reduce((s, a) => s + a.w, 0));
+  }
+  const tierOf = (ovr) => (!isFinite(ovr) ? "silver" : ovr >= 85 ? "holo" : ovr >= 75 ? "gold" : ovr >= 65 ? "silver" : "bronze");
+  const rateTone = (v) => (!isFinite(v) ? "none" : v >= 80 ? "top" : v >= 70 ? "good" : v >= 55 ? "mid" : "low");
+  // Card outline (300 x 430): a crest along the top and a shallow point at the bottom.
+  const FUT_PATH = "M150 0C188 0 204 15 236 15C262 15 271 6 287 6Q300 6 300 20L300 378Q300 391 289 397L163 426Q150 431 137 426L11 397Q0 391 0 378L0 20Q0 6 13 6C29 6 38 15 64 15C96 15 112 0 150 0Z";
+  function playerCard(o) {
+    const NS = "http://www.w3.org/2000/svg";
+    const photo = h("div", { class: "fut-photo-wrap" });
+    const fallback = () => photo.replaceChildren(h("span", { class: "fut-photo-fallback", text: initialAvatar(o.name).textContent }));
+    if (o.photo) { const img = h("img", { class: "fut-photo", src: o.photo, alt: "", draggable: "false" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); }
     else fallback();
-    const holo = h("span", { class: "pc-layer pc-holo" },
-      h("span", { class: "pc-holo-glow" }), h("span", { class: "pc-holo-shift" }));
-    holo.style.backgroundImage = `${PC_SPECTRUM}, ${PC_BARS}, ${PC_FALLOFF}`;
-    holo.lastChild.style.backgroundImage = `${PC_SPECTRUM}, ${PC_BARS}, ${PC_FALLOFF}`;
-    const tile = h("div", { class: "pc-tile" }, layer("pc-sheen"), holo, photo, layer("pc-scrim"),
-      h("div", { class: "pc-info" }, h("h3", { class: "pc-name", text: o.name || "" }), o.title ? h("p", { class: "pc-title", text: o.title }) : null), layer("pc-tile-rim"));
-    const foot = h("div", { class: "pc-foot" },
-      h("div", { class: "pc-meta" }, o.handle ? h("span", { class: "pc-handle", text: o.handle }) : null, o.status ? h("span", { class: "pc-status" + (o.statusOk ? "" : " warn"), text: o.status }) : null));
-    const stats = h("div", { class: "pc-stats" }, o.stats.map((s) => h(s.href ? "a" : "div", { class: "pc-stat", href: s.href || null, title: s.title || "" }, h("span", { class: "pc-stat-label", text: s.label }), h("b", { class: "pc-stat-value", text: s.value }))));
-    const badges = o.badges.length ? h("div", { class: "pc-badges" }, o.badges.map((b) => h("span", { class: "pc-badge pc-tone-" + b.tone, title: b.why }, icon(b.icon), b.name))) : null;
-    const body = h("div", { class: "pc-body" }, tile, foot, stats, badges, layer("pc-glare"), layer("pc-shade"), layer("pc-rim"));
-    const root = h("div", { class: "pc fx-rise" }, body);
+    const edge = document.createElementNS(NS, "svg");
+    edge.setAttribute("class", "fut-edge"); edge.setAttribute("viewBox", "0 0 300 431"); edge.setAttribute("aria-hidden", "true");
+    for (const [cls, tf] of [["fut-edge-out", ""], ["fut-edge-in", "translate(9 13) scale(.94)"]]) {
+      const p = document.createElementNS(NS, "path"); p.setAttribute("d", FUT_PATH); p.setAttribute("class", cls); if (tf) p.setAttribute("transform", tf); edge.append(p);
+    }
+    const left = h("div", { class: "fut-left" },
+      h("b", { class: "fut-ovr", text: isFinite(o.ovr) ? String(o.ovr) : "–" }),
+      h("span", { class: "fut-pos", text: o.pos || "" }),
+      h("span", { class: "fut-rule" }),
+      h("div", { class: "fut-styles" }, o.badges.slice(0, 3).map((b) => h("span", { class: "fut-style fut-tone-" + b.tone, title: b.name }, icon(b.icon)))));
+    const stats = h("div", { class: "fut-stats" }, o.attrs.map((a) => h("span", { class: "fut-stat" }, h("b", { text: isFinite(a.value) ? String(a.value) : "–" }), h("span", { text: a.key }))));
+    const face = h("div", { class: "fut-face" },
+      h("span", { class: "fut-layer fut-bg" }), h("span", { class: "fut-layer fut-lines" }), photo,
+      h("span", { class: "fut-layer fut-holo" }), h("span", { class: "fut-layer fut-glitter" }),
+      left,
+      h("div", { class: "fut-name", text: o.name || "", title: o.fullName || "" }),
+      h("span", { class: "fut-namerule" }),
+      stats,
+      h("div", { class: "fut-foot", text: o.foot || "" }),
+      h("span", { class: "fut-layer fut-glare" }));
+    const body = h("div", { class: "fut-body" }, face, edge);
+    const root = h("div", { class: "fut pc fx-rise", "data-tier": o.tier, role: "img", "aria-label": `${o.fullName || o.name}, rated ${isFinite(o.ovr) ? o.ovr : "unrated"}` }, body);
     pcEngine(root);
     return root;
   }
@@ -939,15 +974,13 @@
         else week = { pct: 100, label: String(total), title: "Semester done", sub: `Ended ${shortDate(classes.end)}` };
       }
 
-      const head = h("header", { class: "fx-banner fx-rise", "data-fx-own": "" }, h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: first ? `${greet}, ${first}` : greet })));
-      const cardSlot = h("div", { class: "fx-home-card" });
-      const side = h("div", { class: "fx-home-side" });
-      const grid = h("section", { class: "fx-home", "data-fx-own": "" }, cardSlot, side);
-      content.prepend(head); head.after(grid);
-
-      if (week) side.append(h("div", { class: "fx-accent fx-week fx-rise", style: { "--fx-img": "var(--fx-img-water)", "--i": 1 } },
-        h("div", { class: "fx-float" }, ring(week.pct, { size: 56, stroke: 5, label: week.label, fs: 17 }),
-          h("span", { class: "fx-float-text" }, h("b", { text: week.title }), h("span", { text: week.sub })))));
+      const stage = h("div", { class: "fx-hero-stage" }), info = h("div", { class: "fx-hero-info" });
+      const hero = h("section", { class: "fx-hero fx-rise", "data-fx-own": "" }, stage, info);
+      const side = h("div", { class: "fx-home-below", "data-fx-own": "" });
+      content.prepend(hero); hero.after(side);
+      info.append(h("div", { class: "fx-hero-head" },
+        h("h1", { class: "fx-page-title fx-hero-title", text: first ? `${greet}, ${first}` : greet }),
+        week ? h("div", { class: "fx-hero-week", title: week.sub }, ring(week.pct, { size: 22, stroke: 3 }), h("span", { text: week.title })) : null));
 
       // Calendar as a timeline
       const dated = events.filter((e) => e.start), undated = events.filter((e) => !e.start);
@@ -980,20 +1013,19 @@
       $$(".row", content).forEach((r) => { if (!r.closest("[data-fx-own]") && r.querySelector(".m-portlet") && !r.querySelector(".m-portlet:not(.fx-hidden)")) r.classList.add("fx-hidden"); });
 
       loadStats((st) => {
-        const sems = st.sems || [], last = sems[sems.length - 1];
-        const est = egpa(st);
+        const attrs = attributesOf(st), ovr = overall(attrs), tier = tierOf(ovr), badges = badgesOf(st);
         const link = (k) => (nav.find((x) => x.key === k) || {}).href;
-        const title = [get(/degree/i), get(/section/i)].filter(Boolean).join(" · ");
-        const status = get(/status/i);
-        cardSlot.append(profileCard({
-          photo: user.photo, name: fullName || user.name, title, handle: get(/roll/i), status: status || "", statusOk: /current|active|regular/i.test(status),
-          stats: [
-            { label: "SGPA", value: last && isFinite(last.sgpa) ? fmt(last.sgpa, 2) : "–", href: link("transcript"), title: last ? last.term : "Open Transcript once to fill this" },
-            { label: "CGPA", value: last && isFinite(last.cgpa) ? fmt(last.cgpa, 2) : "–", href: link("transcript"), title: last ? last.term : "Open Transcript once to fill this" },
-            { label: "EGPA", value: est ? fmt(est.gpa, 2) : "–", href: link("marks"), title: est ? `Estimated from ${est.n} courses so far on the absolute scale` : "Open Marks once to fill this" },
-          ],
-          badges: badgesOf(st),
-        }));
+        const degree = get(/degree/i), roll = get(/roll/i), section = get(/section/i);
+        const pos = ((degree.match(/\(([^)]+)\)/) || [])[1] || degree.replace(/^B\.?S\.?\s*/i, "") || "").slice(0, 4).toUpperCase();
+        hero.dataset.tier = tier;
+        stage.append(h("span", { class: "fx-hero-glow" }), playerCard({ photo: user.photo, name: first || fullName, fullName, ovr, pos, tier, attrs, badges, foot: [roll, section].filter(Boolean).join("   ") }));
+        info.append(h("div", { class: "fx-attrs" }, attrs.map((a, i) => h(link(a.page) ? "a" : "div", { class: "fx-attr fx-rate-" + rateTone(a.value), href: link(a.page) || null, style: { "--i": i, "--v": isFinite(a.value) ? a.value : 0 } },
+          h("span", { class: "fx-attr-name", text: a.name }),
+          h("span", { class: "fx-attr-raw", text: a.raw }),
+          h("b", { class: "fx-attr-val", text: isFinite(a.value) ? String(a.value) : "–" }),
+          h("span", { class: "fx-attr-bar" }, h("i"))))));
+        if (badges.length) info.append(h("div", { class: "fx-styles-list" }, badges.map((b) => h("div", { class: "fx-style-row fut-tone-" + b.tone },
+          h("span", { class: "fut-style" }, icon(b.icon)), h("span", { class: "fx-style-text" }, h("b", { text: b.name }), h("span", { text: b.why }))))));
       });
     },
 

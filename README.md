@@ -15,7 +15,7 @@ Navigation is a floating dock at the bottom (Home, Marks, Attendance, Search, Pr
 
 Every page opens on a clean header with the page's key number. The look is neutral (near-black or off-white) with a few soft gradient cards for accents. Each kind of data gets its own kind of chart:
 
-- Home: a profile card with your portal photo, SGPA, CGPA and EGPA (estimated GPA for this semester from your marks so far, on FAST's absolute scale), plus badges such as The Clutcher (a big jump from Sessional-I to the later exams). Beside it, the semester-week ring and the academic calendar. Personal details are hidden.
+- Home: a player card in the style of a football card, with your portal photo, an overall rating, and six ratings (CGPA, SGPA, estimated GPA, attendance, quizzes, exams) on a 40 to 99 scale. The overall rating sets the tier: bronze, silver, gold, or holo from 85. It tilts toward the pointer with a holographic foil. Beside it: each rating as a bar with its real value, your badges (such as The Clutcher), and the semester week. The academic calendar sits below. EGPA is an estimate on FAST's absolute scale.
 - Attendance: a line chart of your attendance across the semester (so far, and week by week) against the 80% line, then a card per course with a ring and one dot per class. Lecture log folded below.
 - Marks: a dumbbell chart of you against the class average per course, then a card per course with a segment bar (one segment per assessment type, sized by its weight). All marks folded below.
 - Transcript: CGPA ring, CGPA over time (line), grade mix (donut), semesters folded.
@@ -41,6 +41,6 @@ The extension hides and restyles the old layout but leaves every portal form, ta
 
 ## Development
 
-- `tools/build_assets.py` regenerates `content/assets.css` (embedded fonts and gradient images from `C:\Graphic Background`).
+- `tools/build_assets.py` regenerates `content/assets.css` (embedded fonts, including Barlow Condensed under the SIL Open Font License, and gradient images from `C:\Graphic Background`).
 - `tools/harness.mjs <outDir> [all|desktop|interact|light|mobile|toggle|probe]` loads the extension in headless Chrome and serves the portal from pages saved in `C:\Flex+\html`, blocking every other host. `FX_PHOTO=<jpg>` serves a stand-in profile photo.
 - `tools/icons.mjs` renders the icons.

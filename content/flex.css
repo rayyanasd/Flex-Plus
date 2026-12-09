@@ -62,7 +62,7 @@ html.fx, html.fx body {
   font-feature-settings: "cv11", "ss01";
 }
 html.fx body { padding: 0 !important; margin: 0 !important; overflow-x: hidden; }
-html.fx body *:not(i):not([class*="la-"]):not([class*="flaticon"]):not([class*="fa-"]):not(.fx-mono):not(code):not(kbd) { font-family: inherit !important; }
+html.fx body *:not(i):not([class*="la-"]):not([class*="flaticon"]):not([class*="fa-"]):not(.fx-mono):not(code):not(kbd):not(.fut-face *):not(.fx-attr-val) { font-family: inherit !important; }
 html.fx ::selection { background: var(--accent-subtle); }
 html.fx :focus { outline: none; }
 html.fx :focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; border-radius: 4px; }
