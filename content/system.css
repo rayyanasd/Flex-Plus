@@ -30,7 +30,7 @@ html.fx[data-fx-theme="light"] {
 }
 
 /* ---------------------------------------------------------------- Surfaces */
-html.fx .fx-card, html.fx .fx-course, html.fx .m-portlet, html.fx details.fx-disclosure, html.fx .fx-fold {
+html.fx .fx-card, html.fx .m-portlet, html.fx details.fx-disclosure, html.fx .fx-fold {
   background: var(--sys-surface) !important; border: 0 !important; border-radius: var(--sys-radius) !important;
   box-shadow: var(--sys-ring), var(--sys-drop) !important;
 }
@@ -125,6 +125,13 @@ html.fx .fx-attr-ticks i { display: block; border-radius: 2px; background: var(-
 html.fx .fx-attr-ticks i.on { background: var(--rate); animation: fx-tick .4s var(--ease-enter, ease) both; animation-delay: calc(var(--i) * 50ms + var(--k) * 18ms + 200ms); }
 @keyframes fx-tick { from { opacity: 0; transform: scaleY(.3); } }
 html.fx .fx-style-row { border: 0 !important; border-radius: var(--sys-radius) !important; background: var(--sys-surface) !important; box-shadow: var(--sys-ring), var(--sys-drop); padding: 12px 14px; }
+
+/* ---------------------------------------------------------------- Card photo: smaller, faded only at the bottom */
+html.fx .fut-photo-wrap {
+  top: 40px; left: 104px; right: 22px; height: 214px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%); mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
+  -webkit-mask-composite: source-over; mask-composite: add;
+}
 
 @media (max-width: 640px) {
   html.fx .fx-attr { padding: 12px; gap: 10px; }

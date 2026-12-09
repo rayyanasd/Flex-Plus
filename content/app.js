@@ -862,104 +862,82 @@
   }
   const tierOf = (ovr) => (!isFinite(ovr) ? "silver" : ovr >= 85 ? "holo" : ovr >= 75 ? "gold" : ovr >= 65 ? "silver" : "bronze");
   const rateTone = (v) => (!isFinite(v) ? "none" : v >= 80 ? "top" : v >= 70 ? "good" : v >= 55 ? "mid" : "low");
-  /* ---------------------------------------------------------------- Spotlight: React Bits SpotlightCard, ported to plain DOM
-     A soft light follows the pointer across a card and catches its edge. Cards within `proximity` px share the light. */
-  const SPOT_THEME = { dark: { light: "#ffffff", fill: 1, edge: 1 }, light: { light: "#18181b", fill: 0.28, edge: 0.7 } };
-  const spotFalloff = (color, softness) => {
-    const soft = Math.min(1, Math.max(0, softness)), core = (1 - soft) ** 1.5 * 0.85;
-    const stop = (alpha, at) => `color-mix(in srgb, ${color} ${(alpha * 100).toFixed(2)}%, transparent) ${(at * 100).toFixed(2)}%`;
-    const list = [stop(1, 0)];
-    for (let i = 0; i <= 14; i++) {
-      const t = core + ((1 - core) * i) / 14, g = (t - core) / (1 - core);
-      const smooth = 1 - g * g * (3 - 2 * g), glow = Math.exp(-4.6 * g * g) * (1 - g ** 6);
-      list.push(stop(smooth + (glow - smooth) * soft, t));
+  // Card outline (300 x 430): a crest along the top and a shallow point at the bottom.
+  const FUT_PATH = "M150 0C188 0 204 15 236 15C262 15 271 6 287 6Q300 6 300 20L300 378Q300 391 289 397L163 426Q150 431 137 426L11 397Q0 391 0 378L0 20Q0 6 13 6C29 6 38 15 64 15C96 15 112 0 150 0Z";
+  function playerCard(o) {
+    const NS = "http://www.w3.org/2000/svg";
+    const photo = h("div", { class: "fut-photo-wrap" });
+    const fallback = () => photo.replaceChildren(h("span", { class: "fut-photo-fallback", text: initialAvatar(o.name).textContent }));
+    if (o.photo) { const img = h("img", { class: "fut-photo", src: o.photo, alt: "", draggable: "false" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); }
+    else fallback();
+    const edge = document.createElementNS(NS, "svg");
+    edge.setAttribute("class", "fut-edge"); edge.setAttribute("viewBox", "0 0 300 431"); edge.setAttribute("aria-hidden", "true");
+    for (const [cls, tf] of [["fut-edge-out", ""], ["fut-edge-in", "translate(9 13) scale(.94)"]]) {
+      const p = document.createElementNS(NS, "path"); p.setAttribute("d", FUT_PATH); p.setAttribute("class", cls); if (tf) p.setAttribute("transform", tf); edge.append(p);
     }
-    return list.join(", ");
-  };
-  const spotPointer = { x: 0, y: 0, active: false }, spots = new Set();
-  let spotBound = false;
-  function bindSpots() {
-    if (spotBound) return; spotBound = true;
-    const all = (fn) => spots.forEach((sp) => fn(sp));
-    addEventListener("pointermove", (e) => { spotPointer.x = e.clientX; spotPointer.y = e.clientY; spotPointer.active = true; all((sp) => sp.wake()); }, { passive: true });
-    document.addEventListener("pointerout", (e) => { if (e.relatedTarget) return; spotPointer.active = false; all((sp) => sp.wake()); });
-    const up = (e) => { if (e.pointerType !== "mouse") spotPointer.active = false; all((sp) => sp.release()); };
-    addEventListener("pointerup", up); addEventListener("pointercancel", up);
-    addEventListener("scroll", () => all((sp) => sp.wake()), { capture: true, passive: true });
-  }
-  function spotlight(root, o = {}) {
-    if (!root || root.fxSpot) return root;
-    const opt = { color: null, intensity: 0.15, size: 240, softness: 0.7, borderGlow: 0.6, proximity: 80, smoothing: 0.3, flare: true, ...o };
-    const light = h("span", { class: "fx-spot-l fx-spot-light", "aria-hidden": "true" }), edge = h("span", { class: "fx-spot-l fx-spot-edge", "aria-hidden": "true" });
-    root.classList.add("fx-spot"); root.prepend(light); root.append(edge);
-    const reduce = calm(), st = { x: 0, y: 0, presence: 0, flare: 0, pressed: false };
-    const drawn = { light: "", edge: "" }, stops = {};
-    let raf = 0, last = 0, focus = null;
-    const look = () => {
-      const th = SPOT_THEME[document.documentElement.dataset.fxTheme === "light" ? "light" : "dark"], color = opt.color || th.light, key = color + th.fill;
-      if (!stops[key]) stops[key] = { fill: spotFalloff(color, opt.softness), edge: spotFalloff(color, 1) };
-      return { ...stops[key], intensity: opt.intensity * th.fill, glow: opt.borderGlow * th.edge };
-    };
-    const grad = (size, x, y, list) => `radial-gradient(circle ${size.toFixed(1)}px at ${x.toFixed(1)}px ${y.toFixed(1)}px, ${list})`;
-    const paint = () => {
-      const lk = look(), size = Math.max(20, opt.size) * (1 + 0.2 * st.flare), boost = 1 + 0.7 * st.flare;
-      const fill = grad(size, st.x, st.y, lk.fill), rim = grad(size * 0.6, st.x, st.y, lk.edge);
-      if (fill !== drawn.light) { drawn.light = fill; light.style.background = fill; }
-      if (rim !== drawn.edge) { drawn.edge = rim; edge.style.background = rim; }
-      light.style.opacity = String(Math.min(1, st.presence * lk.intensity * boost));
-      edge.style.opacity = String(Math.min(1, st.presence * lk.glow * boost));
-    };
-    const tick = (now) => {
-      raf = 0;
-      if (!root.isConnected) { spots.delete(api); return; }
-      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000)); last = now;
-      const r = root.getBoundingClientRect();
-      let tx = st.x, ty = st.y, target = 0;
-      if (focus && root.contains(focus)) { const b = focus.getBoundingClientRect(); tx = b.left + b.width / 2 - r.left; ty = b.top + b.height / 2 - r.top; target = 1; }
-      else if (spotPointer.active) {
-        tx = spotPointer.x - r.left; ty = spotPointer.y - r.top;
-        const gap = Math.hypot(Math.max(0, -tx, tx - r.width), Math.max(0, -ty, ty - r.height));
-        target = gap === 0 ? 1 : opt.proximity > 0 ? Math.max(0, 1 - gap / opt.proximity) ** 2 : 0;
-      }
-      if (st.presence < 0.02 && target > 0) { st.x = tx; st.y = ty; }
-      const follow = reduce || !opt.smoothing ? 1 : 1 - Math.exp(-dt / (0.015 + opt.smoothing * 0.22));
-      st.x += (tx - st.x) * follow; st.y += (ty - st.y) * follow;
-      const fade = reduce ? 1 : 1 - Math.exp(-dt / (target > st.presence ? 0.1 : 0.32));
-      st.presence += (target - st.presence) * fade;
-      if (Math.abs(target - st.presence) < 0.002) st.presence = target;
-      const press = st.pressed && opt.flare && !reduce ? 1 : 0;
-      st.flare += (press - st.flare) * (1 - Math.exp(-dt / (press ? 0.05 : 0.28)));
-      if (Math.abs(press - st.flare) < 0.002) st.flare = press;
-      paint();
-      const moving = Math.abs(tx - st.x) > 0.1 || Math.abs(ty - st.y) > 0.1;
-      if (moving || st.presence !== target || st.flare !== press) raf = requestAnimationFrame(tick);
-    };
-    const wake = () => { if (raf) return; last = performance.now(); raf = requestAnimationFrame(tick); };
-    const api = { wake, release: () => { if (!st.pressed) return; st.pressed = false; wake(); } };
-    root.addEventListener("pointerdown", (e) => { spotPointer.x = e.clientX; spotPointer.y = e.clientY; spotPointer.active = true; st.pressed = true; wake(); });
-    root.addEventListener("focusin", (e) => { if (e.target instanceof Element && e.target.matches(":focus-visible")) { focus = e.target; wake(); } });
-    root.addEventListener("focusout", (e) => { if (!root.contains(e.relatedTarget)) { focus = null; wake(); } });
-    root.fxSpot = api; spots.add(api); bindSpots(); wake();
+    const left = h("div", { class: "fut-left" },
+      h("b", { class: "fut-ovr", text: isFinite(o.ovr) ? String(o.ovr) : "–" }),
+      h("span", { class: "fut-pos", text: o.pos || "" }),
+      h("span", { class: "fut-rule" }),
+      h("div", { class: "fut-styles" }, o.badges.slice(0, 3).map((b) => h("span", { class: "fut-style fut-tone-" + b.tone, title: b.name }, icon(b.icon)))));
+    const stats = h("div", { class: "fut-stats" }, o.attrs.map((a) => h("span", { class: "fut-stat" }, h("b", { text: isFinite(a.value) ? String(a.value) : "–" }), h("span", { text: a.key }))));
+    const face = h("div", { class: "fut-face" },
+      h("span", { class: "fut-layer fut-bg" }), h("span", { class: "fut-layer fut-lines" }), photo,
+      h("span", { class: "fut-layer fut-holo" }), h("span", { class: "fut-layer fut-glitter" }),
+      left,
+      h("div", { class: "fut-name", text: o.name || "", title: o.fullName || "" }),
+      h("span", { class: "fut-namerule" }),
+      stats,
+      h("div", { class: "fut-foot", text: o.foot || "" }),
+      h("span", { class: "fut-layer fut-glare" }));
+    const body = h("div", { class: "fut-body" }, face, edge);
+    const root = h("div", { class: "fut pc fx-rise", "data-tier": o.tier, role: "img", "aria-label": `${o.fullName || o.name}, rated ${isFinite(o.ovr) ? o.ovr : "unrated"}` }, body);
+    pcEngine(root);
     return root;
   }
-  const SPOT_SEL = ".fx-card, .fx-course, .fx-empty, .fx-attr, .fx-style-row";
-  const spotAll = (scope) => $$(SPOT_SEL, scope || document).forEach((el) => spotlight(el));
-
-  /* ---------------------------------------------------------------- Profile card (Home) */
-  const TIER_LIGHT = { gold: "#f5c451", silver: "#dfe4ec", bronze: "#e0a26c", holo: "#a78bfa" };
-  const TIER_NAME = { gold: "Gold", silver: "Silver", bronze: "Bronze", holo: "Holo" };
-  function profileCard(o) {
-    const photo = h("div", { class: "fx-pcard-photo" });
-    const fallback = () => photo.replaceChildren(h("span", { class: "fx-pcard-initial", text: initialAvatar(o.name).textContent }));
-    if (o.photo) { const img = h("img", { src: o.photo, alt: "", draggable: "false" }); img.addEventListener("error", fallback); img.addEventListener("load", () => { if (!img.naturalWidth) fallback(); }); photo.append(img); }
-    else fallback();
-    const card = h("div", { class: "fx-pcard fx-rise", "data-tier": o.tier, role: "group", "aria-label": `${o.fullName || o.name}, overall ${isFinite(o.ovr) ? o.ovr : "unrated"}` },
-      h("div", { class: "fx-pcard-top" }, photo,
-        h("div", { class: "fx-pcard-ovr" }, h("b", { text: isFinite(o.ovr) ? String(o.ovr) : "–" }), h("span", { text: TIER_NAME[o.tier] || "" }))),
-      h("div", { class: "fx-pcard-id" }, h("div", { class: "fx-pcard-name", text: o.name || "", title: o.fullName || "" }), o.sub ? h("div", { class: "fx-pcard-sub", text: o.sub }) : null),
-      h("div", { class: "fx-pcard-stats" }, o.attrs.map((a) => h("span", { class: "fx-pcard-stat fx-rate-" + rateTone(a.value) }, h("b", { text: isFinite(a.value) ? String(a.value) : "–" }), h("span", { text: a.key })))),
-      o.badges.length ? h("div", { class: "fx-pcard-badges" }, o.badges.slice(0, 4).map((b) => h("span", { class: "fut-style fut-tone-" + b.tone, title: `${b.name}: ${b.why}` }, icon(b.icon)))) : null);
-    return spotlight(card, { color: TIER_LIGHT[o.tier], intensity: 0.2, size: 260, proximity: 120 });
+  function pcEngine(root) {
+    const reduced = calm(), TILT = 12, DEPTH = 8;
+    const x = { p: 0, v: 0, target: 0 }, y = { p: 0, v: 0, target: 0 }, light = { p: 0, target: 0 };
+    let raf = 0, last = 0, slowUntil = 0, touchId = null, size = { width: 340, height: 600 };
+    const write = () => {
+      const angle = reduced ? 0 : TILT, tilt = Math.min(1, Math.hypot(x.p, y.p)), s = root.style;
+      s.setProperty("--pc-light-x", `${((x.p + 1) * 0.5 * size.width).toFixed(1)}px`);
+      s.setProperty("--pc-light-y", `${((y.p + 1) * 0.5 * size.height).toFixed(1)}px`);
+      s.setProperty("--pc-pointer-x", `${((x.p + 1) * 50).toFixed(2)}%`);
+      s.setProperty("--pc-pointer-y", `${((y.p + 1) * 50).toFixed(2)}%`);
+      s.setProperty("--pc-band-x", `${(50 + x.p * 15).toFixed(2)}%`);
+      s.setProperty("--pc-band-y", `${(50 + y.p * 15).toFixed(2)}%`);
+      s.setProperty("--pc-rotate-x", `${(y.p * angle).toFixed(3)}deg`);
+      s.setProperty("--pc-rotate-y", `${(-x.p * angle).toFixed(3)}deg`);
+      s.setProperty("--pc-shift-x", `${(x.p * (reduced ? 0 : DEPTH)).toFixed(2)}px`);
+      s.setProperty("--pc-shift-y", `${(y.p * (reduced ? 0 : DEPTH)).toFixed(2)}px`);
+      s.setProperty("--pc-reach", tilt.toFixed(4));
+      s.setProperty("--pc-tilt", (tilt * light.p).toFixed(4));
+      s.setProperty("--pc-active", light.p.toFixed(4));
+    };
+    const frame = (now) => {
+      const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+      const slow = now < slowUntil, k = slow ? 24 : 120, d = slow ? 9 : 16, steps = Math.max(1, Math.ceil(dt / (1 / 120))), hh = dt / steps;
+      for (let i = 0; i < steps; i++) for (const a of [x, y]) { a.v += (k * (a.target - a.p) - d * a.v) * hh; a.p += a.v * hh; }
+      const tau = light.target > light.p ? 0.18 : slow ? 0.9 : 0.45;
+      light.p += (light.target - light.p) * (1 - Math.exp(-dt / tau));
+      write();
+      const moving = Math.abs(x.target - x.p) > 5e-4 || Math.abs(y.target - y.p) > 5e-4 || Math.abs(x.v) > 5e-4 || Math.abs(y.v) > 5e-4 || Math.abs(light.target - light.p) > 0.002;
+      if (moving) raf = requestAnimationFrame(frame); else { x.p = x.target; y.p = y.target; light.p = light.target; write(); raf = 0; }
+    };
+    const wake = () => { if (raf) return; last = performance.now(); raf = requestAnimationFrame(frame); };
+    const aim = (nx, ny, on = true) => { x.target = clamp(nx, -1, 1); y.target = clamp(ny, -1, 1); light.target = on ? 1 : 0; slowUntil = 0; wake(); };
+    const aimAt = (e) => { const r = root.getBoundingClientRect(); if (!r.width || !r.height) return; aim(((e.clientX - r.left) / r.width) * 2 - 1, ((e.clientY - r.top) / r.height) * 2 - 1); };
+    const release = () => aim(0, 0, false);
+    root.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") aimAt(e); });
+    root.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" || e.pointerId === touchId) aimAt(e); });
+    root.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") release(); });
+    root.addEventListener("pointerdown", (e) => { if (e.pointerType === "mouse") return; touchId = e.pointerId; aimAt(e); });
+    const up = (e) => { if (e.pointerId !== touchId) return; touchId = null; release(); };
+    root.addEventListener("pointerup", up); root.addEventListener("pointercancel", up);
+    new ResizeObserver(() => { size = { width: root.offsetWidth, height: root.offsetHeight }; write(); }).observe(root);
+    // Intro: catches the light once as it appears, then settles.
+    if (!reduced) { x.p = 0.62; y.p = -0.55; light.p = 1; slowUntil = performance.now() + 1400; write(); setTimeout(wake, 250); } else write();
   }
 
   /* ---------------------------------------------------------------- Home headline: one message picked for the moment */
@@ -1098,7 +1076,7 @@
       loadStats((st) => {
         const attrs = attributesOf(st), ovr = overall(attrs), tier = tierOf(ovr), badges = badgesOf(st);
         const link = (k) => (nav.find((x) => x.key === k) || {}).href;
-        const degree = get(/degree/i), section = get(/section/i);
+        const degree = get(/degree/i), roll = get(/roll/i), section = get(/section/i);
         const pos = ((degree.match(/\(([^)]+)\)/) || [])[1] || degree.replace(/^B\.?S\.?\s*/i, "") || "").slice(0, 4).toUpperCase();
         hero.dataset.tier = tier;
         // Headline: a different message for the moment on each visit; clicking it shows another.
@@ -1112,7 +1090,7 @@
         };
         try { chrome.storage.local.get({ homePrompt: "" }, (r) => show(pickPrompt(pool, r && r.homePrompt), false)); } catch { show(pickPrompt(pool, ""), false); }
         prompt.addEventListener("click", () => show(pickPrompt(pool, shown && shown.id), true));
-        stage.append(h("span", { class: "fx-hero-glow" }), profileCard({ photo: user.photo, name: first || fullName, fullName, ovr, tier, attrs, badges, sub: [pos, section].filter(Boolean).join(" · ") }));
+        stage.append(h("span", { class: "fx-hero-glow" }), playerCard({ photo: user.photo, name: first || fullName, fullName, ovr, pos, tier, attrs, badges, foot: [roll, section].filter(Boolean).join("   ") }));
         const ICON_OF = { CGP: "transcript", SGP: "up", EGP: "spark", ATT: "attendance", QUZ: "bolt", EXM: "marks" }, TICKS = 24;
         info.append(h("div", { class: "fx-attrs" }, attrs.map((a, i) => {
           const on = isFinite(a.value) ? Math.round((a.value / 99) * TICKS) : 0;
@@ -1124,7 +1102,6 @@
         })));
         if (badges.length) info.append(h("div", { class: "fx-styles-list" }, badges.map((b) => h("div", { class: "fx-style-row fut-tone-" + b.tone },
           h("span", { class: "fut-style" }, icon(b.icon)), h("span", { class: "fx-style-text" }, h("b", { text: b.name }), h("span", { text: b.why }))))));
-        spotAll(info);
       });
     },
 
@@ -1609,13 +1586,12 @@
       if (t.querySelector("table")) continue;
       const w = h("div", { class: "fx-scroll-x" }); t.before(w); w.append(t);
     }
-    spotAll(content);
   }
 
   function watch() {
     let timer = 0;
     const obs = new MutationObserver((muts) => {
-      if (muts.every((m) => Array.from(m.addedNodes).every((n) => n.nodeType !== 1 || n.closest?.("[data-fx-own]") || n.classList?.contains("fx-scroll-x") || n.classList?.contains("fx-spot-l")))) return;
+      if (muts.every((m) => Array.from(m.addedNodes).every((n) => n.nodeType !== 1 || n.closest?.("[data-fx-own]") || n.classList?.contains("fx-scroll-x")))) return;
       clearTimeout(timer);
       timer = setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch (e) { console.warn("[Flex+]", e); } }, 120);
     });

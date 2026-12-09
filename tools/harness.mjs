@@ -160,10 +160,6 @@ if (plan === "all" || plan === "interact") {
   await sleep(700); await shot("i-marks-accordion");
   await go(BASE + PAGES.home);
   await sleep(1200); await shot("i-home-card");
-  // Spotlight: park the pointer on the card's photo edge, then between two rating tiles.
-  const at = async (sel, fx, fy) => { const r = await ev(`(() => { const b = document.querySelector('${sel}')?.getBoundingClientRect(); return b ? [b.left + b.width * ${fx}, b.top + b.height * ${fy}] : null; })()`); if (r) { await S("Input.dispatchMouseEvent", { type: "mouseMoved", x: r[0], y: r[1] }); await sleep(900); } return r; };
-  if (await at(".fx-pcard", .7, .62)) await shot("i-spot-card");
-  if (await at(".fx-attr", 1.02, .5)) await shot("i-spot-tiles");
   log.push("dock settings: " + await ev(`(() => { document.querySelector('#fx-dock [data-key=settings]').click(); return !!document.querySelector('.fx-bubble-settings'); })()`));
   await sleep(500); await shot("i-dock-settings");
   await ev(`document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))`); await sleep(300);
