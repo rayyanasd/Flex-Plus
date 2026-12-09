@@ -1017,6 +1017,15 @@
     return from[from.length - 1];
   }
 
+  /* ---------------------------------------------------------------- Empty state: a fan of dock tiles, a title, one line, pill buttons */
+  function emptyState({ icons = [], title, text, actions = [] }) {
+    const art = h("div", { class: "fx-empty-art", "aria-hidden": "true" }, icons.slice(0, 3).map((k, i) => h("span", { class: "fx-empty-tile", style: { "--i": i } }, icon(k))));
+    const acts = actions.filter(Boolean).map((a, i) => h(a.href ? "a" : "button", { class: "fx-pill" + (i === 0 ? " fx-pill-primary" : ""), href: a.href || null, type: a.href ? null : "button", onclick: a.onclick || null }, a.label));
+    return h("div", { class: "fx-empty fx-rise", "data-fx-own": "" }, h("div", { class: "fx-empty-well" }, art,
+      h("div", { class: "fx-empty-title", text: title }), text ? h("div", { class: "fx-empty-text", text }) : null,
+      acts.length ? h("div", { class: "fx-empty-actions" }, acts) : null));
+  }
+
   /* ---------------------------------------------------------------- Page enhancers */
   const ENHANCE = {
     home() {
@@ -1082,11 +1091,15 @@
         try { chrome.storage.local.get({ homePrompt: "" }, (r) => show(pickPrompt(pool, r && r.homePrompt), false)); } catch { show(pickPrompt(pool, ""), false); }
         prompt.addEventListener("click", () => show(pickPrompt(pool, shown && shown.id), true));
         stage.append(h("span", { class: "fx-hero-glow" }), playerCard({ photo: user.photo, name: first || fullName, fullName, ovr, pos, tier, attrs, badges, foot: [roll, section].filter(Boolean).join("   ") }));
-        info.append(h("div", { class: "fx-attrs" }, attrs.map((a, i) => h(link(a.page) ? "a" : "div", { class: "fx-attr fx-rate-" + rateTone(a.value), href: link(a.page) || null, style: { "--i": i, "--v": isFinite(a.value) ? a.value : 0 } },
-          h("span", { class: "fx-attr-name", text: a.name }),
-          h("span", { class: "fx-attr-raw", text: a.raw }),
-          h("b", { class: "fx-attr-val", text: isFinite(a.value) ? String(a.value) : "–" }),
-          h("span", { class: "fx-attr-bar" }, h("i"))))));
+        const ICON_OF = { CGP: "transcript", SGP: "up", EGP: "spark", ATT: "attendance", QUZ: "bolt", EXM: "marks" }, TICKS = 24;
+        info.append(h("div", { class: "fx-attrs" }, attrs.map((a, i) => {
+          const on = isFinite(a.value) ? Math.round((a.value / 99) * TICKS) : 0;
+          return h(link(a.page) ? "a" : "div", { class: "fx-attr fx-rate-" + rateTone(a.value), href: link(a.page) || null, style: { "--i": i } },
+            h("span", { class: "fx-attr-top" }, h("span", { class: "fx-attr-icon" }, icon(ICON_OF[a.key] || "star")), h("span", { class: "fx-attr-name", text: a.name }),
+              h("b", { class: "fx-attr-val", text: isFinite(a.value) ? String(a.value) : "–" })),
+            h("span", { class: "fx-attr-raw", text: a.raw || "–" }),
+            h("span", { class: "fx-attr-ticks" }, Array.from({ length: TICKS }, (_, k) => h("i", { class: k < on ? "on" : "", style: { "--k": k } }))));
+        })));
         if (badges.length) info.append(h("div", { class: "fx-styles-list" }, badges.map((b) => h("div", { class: "fx-style-row fut-tone-" + b.tone },
           h("span", { class: "fut-style" }, icon(b.icon)), h("span", { class: "fx-style-text" }, h("b", { text: b.name }), h("span", { text: b.why }))))));
       });
@@ -1433,10 +1446,8 @@
         const real = Array.from(content.children).filter((c) => !c.hasAttribute("data-fx-own") && c.offsetHeight > 0);
         let empty = $(".fx-empty", content);
         if (!real.length && !empty) {
-          empty = h("div", { class: "fx-empty fx-rise", "data-fx-own": "" },
-            h("div", { class: "fx-empty-title", text: "No attainment report yet" }),
-            h("div", { class: "fx-empty-text", text: "Your CLO and PLO attainment appears here once the portal publishes it for your courses." }),
-            (() => { const n = nav.find((x) => x.key === "marks"); return n ? h("a", { class: "btn btn-primary", href: n.href }, "View marks") : null; })());
+          const n = nav.find((x) => x.key === "marks");
+          empty = emptyState({ icons: ["marks", "plo", "transcript"], title: "No attainment report yet", text: "It shows up here once the portal publishes it.", actions: [n && { label: "View marks", href: n.href }] });
           head.after(empty);
         } else if (real.length && empty) empty.remove();
         setSub(head, real.length ? "Course and program learning outcome attainment." : "Nothing published for you yet.");
@@ -1452,13 +1463,9 @@
       if (closed && !hasForm) {
         closed.classList.add("fx-hidden");
         if (instBtn) instBtn.closest(".row")?.classList.add("fx-hidden");
-        const cal = nav.find((x) => x.key === "home");
-        head.after(h("div", { class: "fx-empty fx-rise", "data-fx-own": "" },
-          h("div", { class: "fx-empty-title", text: "Registration is closed" }),
-          h("div", { class: "fx-empty-text", text: `${txt(closed).replace(/\.$/, "")}. Registration dates are in the academic calendar on Home.` }),
-          h("div", { style: { display: "flex", gap: "8px", justifyContent: "center" } },
-            instBtn ? h("button", { class: "btn btn-primary", type: "button", onclick: () => instBtn.click() }, "Read instructions") : null,
-            cal ? h("a", { class: "btn", href: cal.href }, "Open calendar") : null)));
+        const plan = nav.find((x) => x.key === "studyplan");
+        head.after(emptyState({ icons: ["studyplan", "registration", "transcript"], title: "Registration is closed", text: "Home will tell you when it opens.",
+          actions: [instBtn && { label: "Read instructions", onclick: () => instBtn.click() }, plan && { label: "Study plan", href: plan.href }] }));
         setSub(head, "Pick courses for next semester when registration opens.");
       } else setSub(head, "Previous and missed courses are required. Labs drop together with their course.");
     },
@@ -1498,10 +1505,7 @@
       const port = t.closest(".m-portlet"); if (port) port.classList.add("fx-hidden");
       $$(".m-alert, .alert", content).filter((a) => /two weeks|grade change/i.test(txt(a)) && !a.querySelector("input, select, a[href]:not([href='#'])")).forEach((a) => a.classList.add("fx-hidden"));
       const tr = nav.find((x) => x.key === "transcript");
-      head.after(h("div", { class: "fx-empty fx-rise", "data-fx-own": "" },
-        h("div", { class: "fx-empty-title", text: "No grades to change" }),
-        h("div", { class: "fx-empty-text", text: "None of your courses are open for a grade change. Requests open for two weeks after grades are approved." }),
-        tr ? h("a", { class: "btn btn-primary", href: tr.href }, "View transcript") : null));
+      head.after(emptyState({ icons: ["transcript", "gradechange", "marks"], title: "No grades to change", text: "Requests open for two weeks after grades are approved.", actions: [tr && { label: "View transcript", href: tr.href }] }));
     },
     password() { pageHead("Change password"); },
   };
