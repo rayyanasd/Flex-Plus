@@ -2,20 +2,29 @@
    and the same card language on every page header. Loaded after dock.css. */
 
 html.fx {
-  --home-card: #ffffff; --home-ink: #1d1d1f; --home-muted: #7b7b80; --home-line: #ececee; --home-track: #f0f0f2;
-  --home-chip: rgba(255, 255, 255, .94); --home-chip-ink: #1d1d1f; --home-chip-edge: rgba(24, 24, 27, .06);
-  --home-blue: #0a7cff; --home-primary: #1d1d1f; --home-primary-ink: #ffffff; --home-ghost-edge: #e3e3e6;
-  --home-shadow: 0 1px 2px rgba(24, 24, 27, .04), 0 24px 48px -28px rgba(24, 24, 27, .22);
+  --home-card: var(--surface); --home-ink: var(--foreground); --home-muted: var(--text-muted); --home-line: var(--border); --home-track: var(--surface-muted);
+  --home-chip: color-mix(in oklab, var(--surface) 92%, transparent); --home-chip-ink: var(--foreground); --home-chip-edge: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --home-blue: var(--accent); --home-primary: var(--foreground); --home-primary-ink: var(--surface); --home-ghost-edge: var(--border-strong);
+  --home-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 24px 48px -28px rgba(0, 0, 0, .22);
   /* Status tones: light fills with dark ink, the same in both themes */
-  --tone-good: #1fa565; --tone-mid: #e0a100; --tone-low: #e5484d;
+  --tone-good: var(--success); --tone-mid: var(--warning); --tone-low: var(--danger);
   --tone-good-bg: #ddf6e6; --tone-good-ink: #11663a; --tone-mid-bg: #fcf0c8; --tone-mid-ink: #7a5300; --tone-low-bg: #fde2e2; --tone-low-ink: #a8201f;
+  /* Dock on the same greys */
+  --dock-panel: color-mix(in oklab, var(--surface-muted) 80%, transparent); --dock-panel-edge: color-mix(in oklab, var(--foreground) 8%, transparent);
+  --dock-panel-highlight: color-mix(in oklab, var(--foreground) 6%, transparent);
+  --dock-tile: linear-gradient(180deg, var(--surface-strong) 0%, var(--surface-selected) 100%); --dock-tile-edge: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --dock-tile-highlight: color-mix(in oklab, var(--foreground) 10%, transparent); --dock-ink: var(--foreground);
+  --dock-label: var(--surface-strong); --dock-label-ink: var(--foreground); --dock-separator: var(--border-strong);
+  --dock-menu: color-mix(in oklab, var(--surface-raised) 88%, transparent); --dock-menu-edge: var(--border-strong); --dock-menu-ink: var(--foreground);
+  --dock-menu-muted: var(--text-muted); --dock-menu-separator: var(--border);
 }
 html.fx:not([data-fx-theme="light"]) {
-  --home-card: #161618; --home-ink: #f2f2f3; --home-muted: #8e8e94; --home-line: #242427; --home-track: #26262a;
-  --home-chip: rgba(22, 22, 24, .86); --home-chip-ink: #f2f2f3; --home-chip-edge: rgba(255, 255, 255, .08);
-  --home-blue: #4a9dff; --home-primary: #f2f2f3; --home-primary-ink: #111113; --home-ghost-edge: #2c2c30;
   --home-shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 24px 48px -28px rgba(0, 0, 0, .8);
-  --tone-good: #3fcf7f; --tone-mid: #f2b53b; --tone-low: #f2585b;
+}
+html.fx[data-fx-theme="light"] {
+  --dock-panel: color-mix(in oklab, var(--surface-selected) 78%, transparent);
+  --dock-tile: linear-gradient(180deg, var(--surface) 0%, var(--surface-muted) 100%); --dock-tile-highlight: #ffffff;
+  --dock-label: var(--surface);
 }
 html.fx [data-tone="good"] { --tone: var(--tone-good); --tone-bg: var(--tone-good-bg); --tone-ink: var(--tone-good-ink); }
 html.fx [data-tone="mid"] { --tone: var(--tone-mid); --tone-bg: var(--tone-mid-bg); --tone-ink: var(--tone-mid-ink); }
@@ -88,12 +97,18 @@ html.fx .fx-pill-primary:hover { background: var(--home-primary); filter: bright
 html.fx:not([data-fx-theme="dark"]) .fx-pill-primary:hover { filter: brightness(1.6); }
 html.fx .fx-pill:focus-visible, html.fx .fx-todo-row:focus-visible, html.fx .fx-switch-item:focus-visible { outline: 2px solid var(--home-blue); outline-offset: 2px; }
 
-/* To-do card */
-html.fx .fx-todo { display: flex; flex-direction: column; padding: 24px 14px 18px; }
-html.fx .fx-todo-title { margin: 0 12px 10px !important; font-size: 17px !important; font-weight: 500 !important; letter-spacing: -.01em; color: var(--home-ink) !important; }
+/* Needs attention: the same build as the user card, a floating panel on art */
+html.fx .fx-todo { display: flex; flex-direction: column; }
+html.fx .fx-todo-art { position: relative; flex: 1; min-height: 300px; background: var(--fx-img-water) center / cover no-repeat; }
+html.fx .fx-todo-panel {
+  position: absolute; left: 20px; right: 20px; top: 34px; bottom: -1px; padding: 20px 10px 12px; box-sizing: border-box; overflow: hidden;
+  border-radius: 22px 22px 0 0; background: var(--home-card); box-shadow: 0 0 0 1px var(--home-line), 0 -10px 30px -18px rgba(0, 0, 0, .25);
+  animation: fx-panel-in .7s var(--ease-enter, ease) both .18s;
+}
+html.fx .fx-todo-title { margin: 0 12px 8px !important; font-size: 17px !important; font-weight: 500 !important; letter-spacing: -.01em; color: var(--home-ink) !important; }
 html.fx .fx-todo-list { display: grid; gap: 2px; }
 html.fx .fx-todo-row {
-  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; box-sizing: border-box; border-radius: 14px;
+  display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 8px 12px; box-sizing: border-box; border-radius: 14px;
   color: var(--home-ink) !important; text-decoration: none !important; transition: background-color .15s ease;
 }
 html.fx a.fx-todo-row:hover { background: var(--home-track); }
@@ -104,11 +119,6 @@ html.fx .fx-todo-dot {
 html.fx .fx-todo-text { flex: 1; min-width: 0; font-size: 14px; line-height: 1.3; }
 html.fx .fx-todo-chev { flex: none; width: 14px; height: 14px; color: var(--home-muted); transition: transform .2s var(--ease-enter, ease); }
 html.fx a.fx-todo-row:hover .fx-todo-chev { transform: translateX(2px); }
-html.fx .fx-todo-sem { margin: auto 12px 0; padding-top: 18px; }
-html.fx .fx-todo-sem-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 9px; }
-html.fx .fx-todo-sem-sub { color: var(--home-muted); }
-html.fx .fx-todo-track { display: block; height: 6px; border-radius: 99px; background: var(--home-track); overflow: hidden; }
-html.fx .fx-todo-track i { display: block; height: 100%; border-radius: inherit; background: var(--home-blue); transform-origin: left; animation: fx-hp-grow 1s var(--ease-enter, ease) both .45s; }
 
 /* ---------------------------------------------------------------- Shortcut tiles */
 html.fx .fx-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 0 0 16px; }
@@ -140,34 +150,34 @@ html.fx .fx-tile-title { font-size: 15px; font-weight: 500; color: var(--home-in
 
 html.fx .fx-dock-photo { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
 
-/* ---------------------------------------------------------------- Page headers: a card with the page's art on the right */
+/* ---------------------------------------------------------------- Page headers: the page's art, a title panel docked to its bottom edge */
 html.fx .fx-banner, html.fx .fx-banner-plain {
-  display: grid !important; grid-template-columns: minmax(0, 1fr) 280px; align-items: stretch; gap: 0 !important;
-  min-height: 156px !important; padding: 0 !important; margin: 0 0 16px !important; border: 0 !important; border-radius: 24px;
-  background: var(--home-card) !important; box-shadow: 0 0 0 1px var(--home-line), var(--home-shadow); overflow: hidden !important;
+  position: relative; isolation: isolate; display: flex !important; align-items: flex-end; justify-content: space-between; gap: 16px !important;
+  min-height: 172px !important; padding: 0 24px 0 24px !important; margin: 0 0 16px !important; border: 0 !important; border-radius: 26px;
+  background: var(--fx-img) center / cover no-repeat !important; box-shadow: 0 0 0 1px var(--home-line), var(--home-shadow); overflow: hidden !important;
 }
-html.fx .fx-banner-text { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 26px 30px; min-width: 0; }
-html.fx .fx-banner .fx-page-title { margin: 0 !important; font-size: 32px !important; font-weight: 500 !important; letter-spacing: -.03em; line-height: 1.1 !important; color: var(--home-ink) !important; }
-html.fx .fx-banner form.fx-filter { margin-top: 16px !important; }
+html.fx .fx-banner-text {
+  flex: 0 1 auto; min-width: min(320px, 100%); margin-bottom: -1px; padding: 22px 28px 20px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: flex-start; border-radius: 20px 20px 0 0; background: var(--home-card);
+  box-shadow: 0 0 0 1px var(--home-line), 0 -10px 30px -18px rgba(0, 0, 0, .25); animation: fx-panel-in .6s var(--ease-enter, ease) both .08s;
+}
+html.fx .fx-banner .fx-page-title { margin: 0 !important; font-size: 30px !important; font-weight: 500 !important; letter-spacing: -.03em; line-height: 1.1 !important; color: var(--home-ink) !important; }
+html.fx .fx-banner form.fx-filter { margin-top: 14px !important; }
 html.fx .fx-banner form.fx-filter select {
-  height: 36px !important; padding: 0 34px 0 14px !important; border-radius: 12px !important; border: 0 !important;
+  height: 34px !important; padding: 0 34px 0 12px !important; border-radius: 11px !important; border: 0 !important;
   background-color: var(--home-track) !important; color: var(--home-ink) !important; box-shadow: inset 0 0 0 1px var(--home-line) !important; font-size: 13px !important;
 }
-html.fx .fx-banner-art {
-  position: relative; display: grid; place-items: center; padding: 16px; margin: 10px 10px 10px 0; border-radius: 18px;
-  background: var(--fx-img) center / cover no-repeat; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .04);
-}
-html.fx .fx-banner-art > * { grid-area: 1 / 1; }
 html.fx .fx-banner-aside, html.fx .fx-banner-icon {
-  display: flex; align-items: center; justify-content: center; gap: 10px; border-radius: 999px; padding: 8px;
-  background: var(--home-card); box-shadow: 0 0 0 1px var(--home-chip-edge), 0 14px 30px -14px rgba(0, 0, 0, .45);
-  animation: fx-panel-in .6s var(--ease-enter, ease) both .1s;
+  align-self: center; flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px; border-radius: 22px;
+  background: var(--home-chip); box-shadow: 0 0 0 1px var(--home-chip-edge), 0 14px 30px -14px rgba(0, 0, 0, .45);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); animation: fx-panel-in .6s var(--ease-enter, ease) both .16s;
 }
 html.fx .fx-banner-aside:empty { display: none; }
-html.fx .fx-banner-aside:has(.fx-bigstats) { border-radius: 18px; padding: 12px 18px; }
+html.fx .fx-banner-aside:has(.fx-bigstats) { padding: 14px 20px; }
 html.fx .fx-banner-aside:not(:empty) + .fx-banner-icon { display: none; }
-html.fx .fx-banner-icon { width: 64px; height: 64px; box-sizing: border-box; color: var(--home-ink); }
-html.fx .fx-banner-icon svg { width: 26px; height: 26px; }
+html.fx .fx-banner .fx-ring-wrap { zoom: .86; }
+html.fx .fx-banner-icon { width: 60px; height: 60px; box-sizing: border-box; color: var(--home-ink); border-radius: 18px; }
+html.fx .fx-banner-icon svg { width: 24px; height: 24px; }
 
 /* ---------------------------------------------------------------- Folds: course switcher in the title row */
 html.fx details.fx-fold > summary { gap: 12px; }
@@ -185,6 +195,25 @@ html.fx .fx-switch-item.fx-on {
   color: var(--dock-ink); background: var(--dock-tile);
   box-shadow: 0 0 0 1px var(--dock-tile-edge), inset 0 1px 0 var(--dock-tile-highlight), var(--dock-tile-shadow);
 }
+
+/* ---------------------------------------------------------------- Lecture log */
+html.fx .fx-log .tab-pane > .row { margin: 0 !important; display: block; }
+html.fx .fx-log .tab-pane > .row > [class*="col-"] { box-sizing: border-box !important; width: 100% !important; max-width: 100% !important; flex: none !important; padding: 0 !important; }
+html.fx .fx-log .tab-pane > .row > .col-md-2:empty { display: none; }
+html.fx .fx-log .tab-pane > .row:first-child > .col-md-6:first-child { display: flex !important; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px 6px 40px !important; }
+html.fx .fx-log .tab-pane h5 { margin: 0 !important; font-size: 15px !important; font-weight: 500 !important; color: var(--home-ink) !important; }
+html.fx .fx-log-sum {
+  flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 10px; border-radius: 8px; font-size: 12.5px;
+  color: var(--home-ink); background: var(--home-track);
+}
+html.fx .fx-log-sum[data-tone] { color: var(--tone-ink); background: var(--tone-bg); }
+html.fx .fx-log .fx-scroll-x { width: 100%; }
+html.fx .fx-log table { width: 100% !important; margin: 0 !important; border: 0 !important; }
+html.fx .fx-log table th, html.fx .fx-log table td { text-align: left !important; }
+html.fx .fx-log table th:first-child, html.fx .fx-log table td:first-child { width: 120px; }
+html.fx .fx-log table th:nth-child(2), html.fx .fx-log table td:nth-child(2) { width: 200px; }
+html.fx .fx-log table th:nth-child(3), html.fx .fx-log table td:nth-child(3) { width: 180px; }
+html.fx .fx-log tr:has(.fx-pres.a) > td { background: color-mix(in oklab, var(--tone-low) 9%, transparent) !important; }
 
 /* ---------------------------------------------------------------- Marks: flat accordion rows, missed evaluations in red */
 html.fx #accordion .card {
@@ -207,7 +236,6 @@ html.fx tr.fx-missed > td.ObtMarks { color: var(--tone-low) !important; font-wei
 @media (max-width: 980px) {
   html.fx .fx-home-top { grid-template-columns: minmax(0, 1fr); }
   html.fx .fx-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  html.fx .fx-banner, html.fx .fx-banner-plain { grid-template-columns: minmax(0, 1fr) 200px; }
 }
 @media (max-width: 640px) {
   html.fx .fx-hero, html.fx .fx-todo { border-radius: 22px; }
@@ -223,21 +251,24 @@ html.fx tr.fx-missed > td.ObtMarks { color: var(--tone-low) !important; font-wei
   html.fx .fx-prompt-kicker { font-size: 13px; }
   html.fx .fx-hero-actions { margin-top: 18px; }
   html.fx .fx-pill { height: 42px; padding: 0 18px; font-size: 14px; }
-  html.fx .fx-todo { padding: 18px 8px 14px; }
+  html.fx .fx-todo-art { min-height: 0; }
+  html.fx .fx-todo-panel { position: relative; left: auto; right: auto; top: auto; bottom: auto; margin: 22px 14px 0; padding: 16px 6px 10px; border-radius: 18px 18px 0 0; }
   html.fx .fx-tiles { gap: 10px; }
   html.fx .fx-tile-art { height: 118px; padding: 0 10px; gap: 6px; }
   html.fx .fx-chip { height: 28px; padding: 0 9px; font-size: 11.5px; transform: none !important; }
-  html.fx .fx-banner, html.fx .fx-banner-plain { grid-template-columns: minmax(0, 1fr) 116px; min-height: 120px !important; border-radius: 20px; }
-  html.fx .fx-banner-text { padding: 20px 18px; }
-  html.fx .fx-banner .fx-page-title { font-size: 24px !important; }
-  html.fx .fx-banner-art { margin: 8px 8px 8px 0; padding: 8px; border-radius: 14px; }
-  html.fx .fx-banner-aside { padding: 5px; }
-  html.fx .fx-banner .fx-ring-wrap { zoom: .7; }
-  html.fx .fx-banner-icon { width: 48px; height: 48px; }
+  html.fx .fx-banner, html.fx .fx-banner-plain { min-height: 140px !important; padding: 0 12px !important; gap: 10px !important; border-radius: 20px; }
+  html.fx .fx-banner-text { min-width: 0; flex: 1 1 auto; padding: 16px 18px 14px; border-radius: 16px 16px 0 0; }
+  html.fx .fx-banner .fx-page-title { font-size: 23px !important; }
+  html.fx .fx-banner-aside { padding: 6px; border-radius: 16px; margin-bottom: 0; }
+  html.fx .fx-banner-aside:has(.fx-bigstats) { padding: 8px 10px; }
+  html.fx .fx-banner .fx-ring-wrap { zoom: .62; }
+  html.fx .fx-banner .fx-bigstats { zoom: .6; }
+  html.fx .fx-banner-icon { width: 46px; height: 46px; border-radius: 14px; }
   html.fx .fx-banner-icon svg { width: 20px; height: 20px; }
+  html.fx .fx-log .tab-pane > .row:first-child > .col-md-6:first-child { padding: 14px 16px 4px !important; flex-wrap: wrap; }
   html.fx details.fx-fold > summary { flex-wrap: wrap; row-gap: 10px; }
   html.fx .fx-switch { margin-left: 0; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-track i, html.fx .fx-banner-aside, html.fx .fx-banner-icon { animation: none; }
+  html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-panel, html.fx .fx-banner-text, html.fx .fx-banner-aside, html.fx .fx-banner-icon { animation: none; }
 }

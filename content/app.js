@@ -476,12 +476,11 @@
       }
     }
   }
-  const ART = { attendance: "aqua", marks: "peach", transcript: "sun", gradereport: "water", studyplan: "violet", plo: "violet", challan: "orb", fees: "orb" };
+  const ART = { attendance: "aqua", marks: "peach", transcript: "sun", gradereport: "water", studyplan: "violet", plo: "violet", challan: "peach", fees: "sun" };
   function pageHead(title, sub, plain) {
-    const art = h("div", { class: "fx-banner-art", style: { "--fx-img": `var(--fx-img-${ART[page] || "hero"})` } },
+    const head = h("header", { class: "fx-banner fx-rise" + (plain ? " fx-banner-plain" : ""), "data-fx-own": "", style: { "--fx-img": `var(--fx-img-${ART[page] || "hero"})` } },
+      h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: title })),
       h("div", { class: "fx-banner-aside" }), h("span", { class: "fx-banner-icon" }, icon(page || "other")));
-    const head = h("header", { class: "fx-banner fx-rise" + (plain ? " fx-banner-plain" : ""), "data-fx-own": "" },
-      h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: title })), art);
     content.prepend(head);
     return head;
   }
@@ -990,7 +989,8 @@
       const hero = h("section", { class: "fx-hero" },
         h("div", { class: "fx-hero-art" }, panel),
         h("div", { class: "fx-hero-body" }, prompt, actions));
-      const todo = h("section", { class: "fx-todo" });
+      const todoPanel = h("div", { class: "fx-todo-panel" });
+      const todo = h("section", { class: "fx-todo" }, h("div", { class: "fx-todo-art" }, todoPanel));
       const top = h("div", { class: "fx-home-top fx-rise", "data-fx-own": "" }, hero, todo);
       const tiles = h("div", { class: "fx-tiles", "data-fx-own": "" });
       content.prepend(top);
@@ -1054,12 +1054,10 @@
         if (best && best.you >= 70) put("good", `${fmt(best.you, 0)}% in ${short(best.name)}`, "marks", 6);
         items.sort((x, y) => x.rank - y.rank);
         const urgent = items.find((x) => x.tone !== "good");
-        todo.append(h("h2", { class: "fx-todo-title", text: urgent ? "Needs attention" : "Going well" }),
+        todoPanel.append(h("h2", { class: "fx-todo-title", text: urgent ? "Needs attention" : "Going well" }),
           h("div", { class: "fx-todo-list" }, items.length
             ? items.slice(0, 5).map((x) => h("a", { class: "fx-todo-row", href: link(x.key), "data-tone": x.tone }, h("i", { class: "fx-todo-dot" }), h("span", { class: "fx-todo-text", text: x.text }), icon("chevron", "fx-todo-chev")))
-            : [h("div", { class: "fx-todo-row", "data-tone": "good" }, h("i", { class: "fx-todo-dot" }), h("span", { class: "fx-todo-text", text: "Nothing needs you right now" }))]),
-          week ? h("div", { class: "fx-todo-sem" }, h("div", { class: "fx-todo-sem-top" }, h("span", { text: week.title }), h("span", { class: "fx-todo-sem-sub", text: week.sub })),
-            h("span", { class: "fx-todo-track" }, h("i", { style: { width: week.pct + "%" } }))) : null);
+            : [h("div", { class: "fx-todo-row", "data-tone": "good" }, h("i", { class: "fx-todo-dot" }), h("span", { class: "fx-todo-text", text: "Nothing needs you right now" }))]));
 
         // Headline: a different message for the moment on each visit; clicking it shows another.
         const pool = homePrompts({ first, events, classes, st, now: new Date() });
@@ -1127,6 +1125,17 @@
       $$(".m-alert", content).filter((a) => /24 hours/i.test(txt(a)) && !a.querySelector("input, select, a")).forEach((a) => a.classList.add("fx-hidden"));
 
       const log = fold(portlet, "Lecture log", "Every class, course by course");
+      log.classList.add("fx-log");
+      panes.forEach((pane, i) => {
+        const bar = $(".progress", pane), col = bar && bar.closest(".col-md-6");
+        if (col) col.classList.add("fx-hidden");
+        const c = courses[i], h5 = $("h5", pane);
+        if (c && h5 && !$(".fx-log-sum", h5.parentNode)) {
+          const tone = !isFinite(c.pct) ? "" : c.pct >= 85 ? "good" : c.pct >= 80 ? "mid" : "low";
+          const bits = [isFinite(c.pct) ? `${fmt(c.pct, 0)}%` : "", c.a ? `${c.a} absent` : "", c.l ? `${c.l} late` : ""].filter(Boolean);
+          if (bits.length) h5.after(h("span", { class: "fx-log-sum", "data-fx-own": "", "data-tone": tone || null, text: bits.join(" · ") }));
+        }
+      });
       const pickLog = foldSwitch(log, portlet, tabs, panes, courses.map((c) => c.code || c.name));
       const open = (i) => { pickLog(i); openFold(log); };
       // Attendance across the semester: hours attended so far (cumulative) and each week on its own, against the 80% line.
