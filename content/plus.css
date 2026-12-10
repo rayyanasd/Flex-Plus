@@ -189,19 +189,70 @@ html.fx.fx-gpa-on .m-content > :not(#fx-gpa) { display: none !important; }
 html.fx #fx-gpa { display: grid; gap: 16px; padding-bottom: 120px; }
 html.fx #fx-gpa > .fx-banner { margin-bottom: 6px; }
 html.fx .fx-card-meta-text { font-size: 12px; color: var(--text-muted); }
-/* Rows reuse the Marks track (.fx-dumbbells). The editor opens under its row and lines up with the track. */
-html.fx .fx-gpa-chart .fx-db { height: 44px; }
-html.fx .fx-gpa-chart .fx-db-val { gap: 10px; }
-html.fx .fx-gpa-chart .fx-db-val .fx-g { min-width: 30px; }
-html.fx .fx-gpa-chart [hidden] { display: none !important; }
-html.fx .fx-gpa-row[aria-expanded="true"] { background: var(--surface-muted); border-radius: 8px 8px 0 0; }
-html.fx .fx-gpa-row[aria-expanded="true"] .fx-db-label { color: var(--foreground); }
-html.fx .fx-gpa-off .fx-db-label, html.fx .fx-gpa-off .fx-db-val { opacity: .45; }
-html.fx .fx-g-set { box-shadow: inset 0 0 0 1px currentColor; }
-html.fx .fx-gpa-edit { display: grid; gap: 12px; margin: 0 0 6px; padding: 6px 8px 14px 100px; border-radius: 0 0 8px 8px; background: var(--surface-muted); animation: fx-fade .2s var(--ease-enter); }
-html.fx .fx-gpa-edit-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-html.fx .fx-gpa-edit-head b { font-weight: 500; font-size: var(--text-sm); color: var(--foreground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-html.fx .fx-gpa-edit-head span { flex: none; font-size: var(--text-xs); color: var(--text-muted); }
+/* Hero: the number, the CGPA it leads to, and a target */
+html.fx .fx-gh-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 330px); gap: 32px; padding: 26px 28px 24px !important; }
+html.fx .fx-gh-main { display: grid; align-content: end; gap: 14px; min-width: 0; }
+html.fx .fx-gh-label { font-size: 12.5px; color: var(--text-muted); }
+html.fx .fx-gh-num { font: 500 clamp(68px, 8.6vw, 112px)/.86 var(--font-body); letter-spacing: -.055em; font-variant-numeric: tabular-nums; color: var(--foreground); margin: 0 0 0 -4px; }
+html.fx .fx-gh-cg { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; font-size: 14px; color: var(--text-secondary); }
+html.fx .fx-gh-cg > span:first-child { color: var(--text-muted); }
+html.fx .fx-gh-cg span, html.fx .fx-gh-cg b { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+html.fx .fx-gh-cg b { font-weight: 500; color: var(--foreground); }
+html.fx .fx-gh-cg i { font-style: normal; color: var(--text-muted); }
+html.fx .fx-gh-delta { padding: 2px 7px; border-radius: 7px; font-size: 12px; background: var(--accent-subtle); color: var(--accent-text); }
+html.fx .fx-gh-delta[data-dir="down"] { background: color-mix(in oklab, var(--warning) 16%, transparent); color: var(--warning); }
+html.fx .fx-gh-delta:empty { display: none; }
+html.fx .fx-gh-sub { font-size: var(--text-xs); color: var(--text-muted); }
+html.fx .fx-gh-aim { display: grid; align-content: center; gap: 12px; padding-left: 30px; border-left: 1px solid var(--border); }
+html.fx .fx-gh-step { display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; height: 54px; padding: 4px; box-sizing: border-box; border-radius: 15px; background: var(--home-track); box-shadow: inset 0 0 0 1px var(--home-line); }
+html.fx .fx-gh-step button { border: 0; border-radius: 11px; background: transparent; color: var(--text-secondary); font: 400 20px/1 var(--font-body); cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+html.fx .fx-gh-step button:hover { background: var(--surface-strong); color: var(--foreground); }
+html.fx .fx-gh-step input {
+  width: 100% !important; min-width: 0 !important; height: 100% !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; outline: none !important;
+  text-align: center; font: 500 24px/1 var(--font-mono) !important; letter-spacing: -.02em; color: var(--foreground) !important; -moz-appearance: textfield;
+}
+html.fx .fx-gh-step input::-webkit-inner-spin-button, html.fx .fx-gh-step input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+html.fx .fx-gh-say { margin: 0; font-size: 13px; line-height: 1.45; color: var(--text-secondary); min-height: 19px; }
+
+/* Course cards: grade ladder, marks bar, one line of advice */
+html.fx .fx-gpa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; margin-bottom: 16px; }
+html.fx .fx-gpa-grid > .fx-gcard { margin: 0; }
+html.fx .fx-gc-body { display: grid; gap: 14px; padding: 16px 18px 12px !important; }
+html.fx .fx-gcard .fx-card-head { min-width: 0; }
+html.fx .fx-gc-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; min-width: 0; }
+html.fx .fx-gc-id { display: grid; justify-items: end; gap: 6px; min-width: 0; padding-bottom: 2px; }
+html.fx .fx-gc-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.fx .fx-gc-meta { font-size: 12px; color: var(--text-muted); }
+html.fx .fx-gc-grade { display: flex; align-items: baseline; gap: 10px; flex: none; }
+html.fx .fx-gc-letter { font: 500 44px/.85 var(--font-body); letter-spacing: -.045em; color: var(--foreground); min-width: 1ch; }
+html.fx .fx-gc-pts { font: 11px/1 var(--font-mono); color: var(--text-muted); }
+html.fx .fx-gc-pinned .fx-gc-pts::before { content: "Planned · "; font-family: var(--font-body); }
+html.fx .fx-ladder { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 12px; background: var(--home-track); box-shadow: inset 0 0 0 1px var(--home-line); }
+html.fx .fx-rung {
+  height: 30px; min-width: 0; padding: 0; border: 0; border-radius: 9px; background: transparent; cursor: pointer;
+  font: 500 11.5px/1 var(--font-mono); color: var(--text-secondary); transition: background-color .15s ease, color .15s ease, opacity .15s ease;
+}
+html.fx .fx-rung:hover:not(:disabled) { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 6%, transparent); }
+html.fx .fx-rung.is-out { opacity: .38; }
+html.fx .fx-rung:disabled { opacity: .14; cursor: default; }
+html.fx .fx-rung.is-auto { color: var(--foreground); background: var(--surface-strong); box-shadow: inset 0 0 0 1px var(--border-strong, var(--border)); opacity: 1; }
+html.fx .fx-rung.is-pin { color: var(--surface); background: var(--foreground); box-shadow: none; opacity: 1; }
+html.fx .fx-gc-bar { position: relative; height: 6px; border-radius: 99px; background: var(--home-track); box-shadow: inset 0 0 0 1px var(--home-line); }
+html.fx .fx-gc-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; transition: width .6s var(--ease-enter); }
+html.fx .fx-gc-proj { background: color-mix(in oklab, var(--accent) 32%, transparent); }
+html.fx .fx-gc-got { background: var(--accent); z-index: 1; }
+html.fx .fx-gc-cut { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--foreground); z-index: 2; transition: left .3s ease; }
+html.fx .fx-gc-cut[hidden] { display: none; }
+html.fx .fx-gc-foot { display: flex; align-items: center; gap: 12px; min-height: 28px; }
+html.fx .fx-gc-line { flex: 1; min-width: 0; margin: 0; font-size: 12.5px; line-height: 1.4; color: var(--text-secondary); }
+html.fx .fx-gc-line.fx-gc-warn { color: var(--warning); }
+html.fx .fx-gc-stat { font: 500 15px/1 var(--font-mono); color: var(--foreground); }
+html.fx .fx-gc-adj { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-muted); font: 12px/1 var(--font-body); cursor: pointer; transition: background-color .15s ease, color .15s ease; }
+html.fx .fx-gc-adj svg { width: 14px; height: 14px; }
+html.fx .fx-gc-adj:hover, html.fx .fx-gc-adj[aria-expanded="true"] { background: var(--home-track); color: var(--foreground); }
+html.fx .fx-gc-adjust { padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+html.fx .fx-gc-adjust[hidden] { display: none; }
+html.fx .fx-gc-off .fx-gc-body > :not(.fx-gc-adjust):not(.fx-gc-foot), html.fx .fx-gc-off .fx-card-head { opacity: .45; }
 /* Chips: shaped like the semester picker. Label, number, unit in one 30px control. */
 html.fx .fx-gchips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 html.fx .fx-gchips > .fx-switch { margin: 0; flex: none; }
@@ -242,10 +293,14 @@ html.fx .fx-empty-state .fx-pill { margin-top: 6px; }
   html.fx .fx-race-face.fx-race-me { --s: 24px; margin: -12px 0 0 -12px; }
   html.fx .fx-race .fx-db-track, html.fx .fx-race .fx-db-axis .fx-db-scale { margin: 0 10px; }
 }
+@media (max-width: 900px) {
+  html.fx .fx-gpa-grid { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 600px) {
-  html.fx .fx-gpa-edit { padding: 6px 8px 14px; }
-  html.fx .fx-gpa-chart .fx-db { grid-template-columns: 58px minmax(0, 1fr) 84px; }
-  html.fx .fx-gpa-chart .fx-db-val small, html.fx .fx-gpa-chart .fx-db-val .fx-g { display: inline-grid; }
-  html.fx #fx-gpa .fx-banner-aside { width: 100%; }
-  html.fx #fx-gpa .fx-bigstat span { white-space: nowrap; }
+  html.fx .fx-gh-body { grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 20px 16px !important; }
+  html.fx .fx-gh-aim { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--border); }
+  html.fx .fx-gc-body { padding: 14px 12px 10px !important; }
+  html.fx .fx-rung { height: 28px; font-size: 10px; border-radius: 7px; }
+  html.fx .fx-ladder { gap: 1px; padding: 2px; border-radius: 10px; }
+  html.fx .fx-gc-letter { font-size: 38px; }
 }

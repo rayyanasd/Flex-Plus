@@ -201,8 +201,8 @@ if (plan === "v111") {
   log.push("card after fetch: " + await ev(`document.querySelector('.fx-sheet .fx-id-roll').textContent + ' / ' + document.querySelector('.fx-sheet .fx-id-uni em').textContent`));
   await go(BASE + PAGES.marks, 2400);
   await ev(`document.querySelector('#fx-dock [data-key=gpa]').click()`); await sleep(1500); await shot("v-gpa", true);
-  log.push("gpa: " + await ev(`[...document.querySelectorAll('.fx-gpa-row')].map(r => r.querySelector('.fx-course-code').textContent + ' ' + r.querySelector('.fx-gpa-proj').textContent + ' ' + r.querySelector('.fx-gpa-grade').textContent).join(' | ') + ' || ' + document.querySelector('#fx-gpa .fx-bigstats').textContent`));
-  await ev(`document.querySelector('.fx-gpa-row').click()`); await sleep(400); await shot("v-gpa-edit", true);
+  log.push("gpa: " + await ev(`[...document.querySelectorAll('.fx-gcard')].map(c => c.querySelector('.fx-course-code').textContent + ' ' + c.querySelector('.fx-gc-stat').textContent + ' ' + c.querySelector('.fx-gc-letter').textContent).join(' | ') + ' || ' + document.querySelector('.fx-gh-num').textContent`));
+
   // Two friends: copies of this account's numbers, nudged, saved a while ago.
   await editStore(`(st) => { const me = st.fxMe, m = st['fxMarks:' + me], a = st['fxAtt:' + me]; const out = {};
     const nudge = (f) => ({ ...m, at: Date.now() - f * 3600e3, courses: m.courses.map((c, ci) => ({ ...c, cats: c.cats.map((k) => ({ ...k, items: k.items.map((it) => it[1] == null ? it : [it[0], Math.max(0, Math.min(it[2], +(it[1] * (0.75 + ((ci * 7 + f) % 5) * 0.12)).toFixed(2))), it[2], it[3], it[4], it[5]]) })) })) });
@@ -248,41 +248,33 @@ if (plan === "v112") {
   await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(700);
   await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(1200); await shot("u-card-mobile");
 }
-// FX "v113": GPA page (Marks-style rows, per-course chips, Assumptions fold).
+// FX "v113": GPA board (hero with target, course cards with grade ladders, Assumptions fold).
 if (plan === "v113") {
   await vp(1440, 900);
   await go(BASE + PAGES.marks, 2600);
-  await go(BASE + PAGES.marks + "#gpa", 2600); await shot("g-gpa", true);
-  const egpa = () => ev(`document.querySelector('#fx-gpa .fx-bigstats').textContent`);
-  const rows = () => ev(`[...document.querySelectorAll('.fx-gpa-row')].map(r => r.querySelector('.fx-db-label').textContent + ' ' + r.querySelector('.fx-db-val').textContent).join(' | ')`);
-  log.push("default: " + await egpa() + " :: " + await rows());
+  await go(BASE + PAGES.marks + "#gpa", 3000); await shot("g-gpa", true);
+  const hero = () => ev(`document.querySelector('.fx-gpa-hero').innerText.replace(/\\n/g, ' / ')`);
+  const cards = () => ev(`[...document.querySelectorAll('.fx-gcard')].map(c => c.querySelector('.fx-course-code').textContent + ' ' + c.querySelector('.fx-gc-letter').textContent + ' ' + c.querySelector('.fx-gc-stat').textContent + ' «' + c.querySelector('.fx-gc-line').textContent + '»').join('\\n')`);
+  log.push("hero: " + await hero()); log.push(await cards());
   const setIn = (sel, v) => ev(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.value = ${JSON.stringify(String(v))}; i.dispatchEvent(new Event('change')); return 1; })()`);
-  await ev(`document.querySelectorAll('.fx-gpa-row')[1].click()`); await sleep(300);
-  await setIn('input[aria-label="Scaling for CS1005"]', 5); await sleep(300);
-  log.push("CS1005 +5: " + await egpa() + " :: " + await rows());
-  await ev(`document.querySelectorAll('.fx-gpa-row')[4].click()`); await sleep(300);
-  await setIn('.fx-gpa-edit:not([hidden]) select', "D"); await sleep(300);
-  log.push("EL2003 pinned D: " + await egpa());
-  await shot("g-gpa-edit", true);
+  await ev(`document.querySelectorAll('.fx-gcard')[1].querySelector('.fx-rung[data-g="A-"]').click()`); await sleep(400);
+  await ev(`document.querySelectorAll('.fx-gcard')[4].querySelector('.fx-rung[data-g="D"]').click()`); await sleep(400);
+  await ev(`document.querySelectorAll('.fx-gcard')[2].querySelector('.fx-gc-adj').click()`); await sleep(300);
+  await setIn('input[aria-label="Target CGPA"]', 2.6); await sleep(400);
+  log.push("after plans: " + await hero()); log.push(await cards());
+  await shot("g-gpa-plan", true);
   await ev(`document.querySelector('.fx-gpa-fold').open = true`); await sleep(300);
-  await setIn('input[aria-label="Scaling on every course"]', 3); await sleep(300);
-  log.push("all +3: " + await egpa());
-  await setIn('input[aria-label="Points per grade"]', 4); await sleep(300);
-  log.push("width 4: " + await egpa());
-  await shot("g-gpa-options", true);
+  await setIn('input[aria-label="Scaling on every course"]', 3); await sleep(400);
+  log.push("all +3: " + await hero());
   await vp(390, 844, true);
-  await go(BASE + PAGES.attendance, 1500); await go(BASE + PAGES.marks + "#gpa", 2600);
-  await ev(`document.querySelector('.fx-gpa-fold').open = true`);
-  await ev(`document.querySelectorAll('.fx-gpa-row')[1].click()`); await sleep(400);
+  await go(BASE + PAGES.attendance, 1500); await go(BASE + PAGES.marks + "#gpa", 3000);
   await shot("g-gpa-mobile", true);
   await vp(1440, 900);
   await setStore({ theme: "light" });
-  await go(BASE + PAGES.attendance, 1500); await go(BASE + PAGES.marks + "#gpa", 2600);
-  await ev(`document.querySelector('.fx-gpa-fold').open = true`);
-  await ev(`document.querySelectorAll('.fx-gpa-row')[1].click()`); await sleep(400);
+  await go(BASE + PAGES.attendance, 1500); await go(BASE + PAGES.marks + "#gpa", 3000);
   await shot("g-gpa-light", true);
   await ev(`document.querySelector('.fx-gpa-reset').click()`); await sleep(1600);
-  log.push("after reset: " + await egpa());
+  log.push("after reset: " + await hero());
   await setStore({ theme: "dark" });
 }
 // FX "perf": how long Flex+ takes per page (its own work, and from navigation start to the page showing), 3 loads each.
