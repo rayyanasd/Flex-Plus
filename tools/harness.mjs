@@ -9,11 +9,12 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SAVED = "C:/Flex+/html";
+const SAVED = process.env.FX_SAVED || "C:/Flex+/html";
 const [, , outDir = join(tmpdir(), "flexplus-shots"), plan = "all"] = process.argv;
 mkdirSync(outDir, { recursive: true });
 const profile = join(tmpdir(), "flexplus-profile-" + Date.now());
-const chrome = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", [
+const chrome = spawn(process.env.CHROME || "C:/Program Files/Google/Chrome/Application/chrome.exe", [
+  ...(process.env.FX_NOSANDBOX ? ["--no-sandbox"] : []),
   "--headless=new", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", `--user-data-dir=${profile}`,
   "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--disable-features=Translate", "about:blank",
 ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
@@ -53,6 +54,7 @@ function serve(url) {
     if (existsSync(f)) { const ext = f.split(".").pop().toLowerCase(); return { body: readFileSync(f), type: TYPES[ext] || (/\/css$/.test(f) ? "text/css" : "application/octet-stream") }; }
     return null;
   }
+  if (/\/Student\/GetClassAvg$/i.test(u.pathname) && process.env.FX_CLSAVG) return { body: Buffer.from(JSON.stringify([{ CLASS_AVG: 7.5, CLASS_MAX: 13.2, CLASS_MIN: 1.1, CLASS_STD: 2.4, TOT_WEIGHT: 6.83 }])), type: "application/json; charset=utf-8" };
   const r = ROUTE.find(([, re]) => re.test(u.pathname));
   if (r && existsSync(join(SAVED, r[0] + ".html"))) return { body: readFileSync(join(SAVED, r[0] + ".html")), type: "text/html; charset=utf-8" };
   return null;
@@ -180,6 +182,56 @@ if (plan === "bg") {
   await go(BASE + PAGES.marks, 2600);
   log.push("marks totals: " + await ev(`[...document.querySelectorAll('.fx-course-meta')].map((x) => x.textContent).join(' | ')`));
   await shot("bg-marks", true);
+}
+// FX "v111": profile menu, student card, GPA page, and comparison mode with two saved accounts.
+if (plan === "v111") {
+  await vp(1440, 900);
+  await go(BASE + PAGES.home, 2400);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(900); await shot("v-profile");
+  await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(1200); await shot("v-card-sheet");
+  const cardBox = JSON.parse(await ev(`JSON.stringify(document.querySelector('.fx-sheet-card').getBoundingClientRect())`));
+  await clip("v-card-zoom", cardBox.x, cardBox.y, cardBox.width, cardBox.height);
+  await ev(`(() => { const i = document.querySelector('.fx-sheet select'); i.value = 'Lahore'; i.dispatchEvent(new Event('change')); return 1; })()`); await sleep(500);
+  await clip("v-card-lahore", cardBox.x, cardBox.y, cardBox.width, cardBox.height);
+  await go(BASE + PAGES.marks, 2400);
+  await ev(`document.querySelector('#fx-dock [data-key=gpa]').click()`); await sleep(1500); await shot("v-gpa", true);
+  log.push("gpa: " + await ev(`[...document.querySelectorAll('.fx-gpa-row[data-code]')].map(r => r.dataset.code + ' ' + r.querySelector('.fx-gpa-proj').textContent + ' ' + r.querySelector('.fx-gpa-grade').textContent).join(' | ') + ' || ' + document.querySelector('#fx-gpa .fx-bigstats').textContent`));
+  // Two friends: copies of this account's numbers, nudged, saved a while ago.
+  await editStore(`(st) => { const me = st.fxMe, m = st['fxMarks:' + me], a = st['fxAtt:' + me]; const out = {};
+    const nudge = (f) => ({ ...m, at: Date.now() - f * 3600e3, courses: m.courses.map((c, ci) => ({ ...c, cats: c.cats.map((k) => ({ ...k, items: k.items.map((it) => it[1] == null ? it : [it[0], Math.max(0, Math.min(it[2], +(it[1] * (0.75 + ((ci * 7 + f) % 5) * 0.12)).toFixed(2))), it[2], it[3], it[4], it[5]]) })) })) });
+    const svg = (c, l) => 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="' + c + '"/><text x="48" y="62" font-size="44" text-anchor="middle" fill="#fff" font-family="sans-serif">' + l + '</text></svg>');
+    [['ali raza', 'Ali Raza', 3, '#3b6e8f'], ['sara khan', 'Sara Khan', 30, '']].forEach(([id, name, f, col], n) => {
+      out['fxAcct:' + id] = { id, name, added: Date.now() + n, photo: col ? svg(col, name[0]) : '' };
+      out['fxMarks:' + id] = nudge(f);
+      out['fxAtt:' + id] = { ...a, at: Date.now() - f * 3600e3, courses: a.courses.map((c, i) => ({ ...c, pct: Math.min(100, Math.max(40, (c.pct || 80) + ((i * 13 + f) % 23) - 9)) })) };
+    });
+    out.fxCompare = true; return out; }`);
+  await go(BASE + PAGES.marks, 2600); await sleep(800); await shot("v-compare-marks", true);
+  await go(BASE + PAGES.attendance, 2600); await sleep(800); await shot("v-compare-att", true);
+  await go(BASE + PAGES.home, 2000);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(900); await shot("v-profile-accounts");
+  await vp(390, 844, true);
+  await go(BASE + PAGES.marks + "#gpa", 2600); await shot("v-gpa-mobile", true);
+  await go(BASE + PAGES.marks, 2600); await shot("v-compare-mobile", true);
+  await go(BASE + PAGES.home, 2200);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(700);
+  await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(1000); await shot("v-card-mobile");
+  await vp(1440, 900);
+  await setStore({ theme: "light" });
+  await go(BASE + PAGES.marks + "#gpa", 2600); await shot("v-gpa-light", true);
+  await go(BASE + PAGES.marks, 2600); await shot("v-compare-light");
+  await setStore({ theme: "dark" });
+}
+// FX "perf": how long Flex+ takes per page (its own work, and from navigation start to the page showing), 3 loads each.
+if (plan === "perf") {
+  await vp(1440, 900);
+  for (const k of pick(["home", "marks", "attendance", "transcript", "gradereport", "studyplan", "feedetails"])) {
+    const runs = [];
+    for (let i = 0; i < 3; i++) { await go(BASE + PAGES[k], 1800);
+      runs.push(JSON.parse(await ev(`JSON.stringify((() => { const m = (n) => (performance.getEntriesByName(n)[0] || {}).startTime; const s = m("fx-start"), r = m("fx-ready"), nav = performance.getEntriesByType("navigation")[0]; return { work: r - s, ready: r, dcl: nav.domContentLoadedEventEnd, load: nav.loadEventEnd }; })())`))); }
+    const med = (f) => runs.map(f).sort((a, b) => a - b)[1];
+    log.push(`perf ${k}: Flex+ work ${med((r) => r.work).toFixed(1)} ms, shown at ${med((r) => r.ready).toFixed(0)} ms, DOMContentLoaded ${med((r) => r.dcl).toFixed(0)} ms, load ${med((r) => r.load).toFixed(0)} ms`);
+  }
 }
 if (plan === "probe") {
   // FX_ONLY=<page> FX_PROBE=<js> [FX_W=390 FX_H=844]: run the expression, log its value, then take a full screenshot.

@@ -11,17 +11,20 @@ A redesign of the FAST-NU Flex student portal (flexstudent.nu.edu.pk) in the APE
 3. Click **Load unpacked** and pick this folder (`flex-plus`).
 4. Reload the Flex tab.
 
-Navigation is a floating dock at the bottom (Home, Marks, Attendance, Search, Profile, Settings). Right-click or long-press an icon to move or remove it; Settings pins any page to the dock and switches the theme. Press `Ctrl K` on any portal page to jump between pages.
+Navigation is a floating dock at the bottom (Home, Marks, Attendance, GPA, Search, Profile, Settings). Right-click or long-press an icon to move or remove it; Settings pins any page to the dock and switches the theme. Press `Ctrl K` on any portal page to jump between pages.
 
 ## What each page shows
 
 Every page opens on a clean header with the page's key number. The look is neutral (near-black or off-white) with a few soft gradient cards for accents. Each kind of data gets its own kind of chart:
 
-- Home: a card about you (photo, week of the semester, CGPA, attendance and estimated GPA as bars coloured green, yellow or red) on art from your own background set, with a headline under it that changes on each visit. Its main button goes to the most urgent thing. Beside it, a Needs attention list: new marks and lectures, closing request windows, low attendance, missed evaluations, and courses under the class average. Below, shortcut tiles with live numbers tinted by how they are doing. EGPA is an estimate on FAST's absolute scale.
+- Home: a card about you (photo, week of the semester, CGPA, attendance and estimated GPA as bars coloured green, yellow or red) on art from your own background set, with a headline under it that changes on each visit. Its main button goes to the most urgent thing. Beside it, a Needs attention list: new marks and lectures, closing request windows, low attendance, missed evaluations, and courses under the class average. Below, shortcut tiles with live numbers tinted by how they are doing. EGPA is the projected SGPA from the GPA calculator.
 - Page headers: the title and semester picker on the left, the page's key numbers in a stat pill on the right. On Marks, You against the class switches between percentages and marks earned so far; missed evaluations are red, and the course switcher sits in the All marks row. On Attendance, the lecture log spans the panel and absent classes are tinted red.
 - New since your last visit: when Marks or Attendance loads with evaluations or lectures you haven't seen, the rows, their course and the dock button catch fire, and Home lists them first. With Check for new marks on, the dock catches fire before you open the page; a course stops burning once you open it.
 - Attendance: a line chart of your attendance across the semester (so far, and week by week) against the 80% line, then a card per course with a ring and one dot per class. Lecture log folded below.
 - Marks: a dumbbell chart of you against the class average per course, then a card per course with a segment bar (one segment per assessment type, sized by its weight). All marks folded below.
+- Marks totals: each section's footer gets its missing total, class average, minimum and maximum, and totals the portal floors (4.99, 9.94) are snapped to the whole number they stand for. Marks shown as "-" after your last graded item count as not entered yet, not as zero (switch in the GPA tab).
+- GPA: every current course with its credits, relative or absolute scheme, class MCA, and what you expect on the rest, all editable. It projects SGPA and CGPA (latest attempt of a repeated course only) and shows where each grade starts. Grades follow the NUCES Grading Policy (Spring 2020): the course percentage is rounded to a whole number; absolute courses use the fixed A+ 90 … D 50 scale; relative courses centre C+, B- or B on the rounded MCA (±2) with 5-point bands, 50% always passes and 90% is always an A.
+- Profile: a student card you can edit (name, roll number, degree, campus, department, expiry), with the CNIC strip scraped off. Compare accounts: add a friend's account (they sign in once on this device), switch comparison on, and Marks and Attendance show everyone's photo on one bar per course instead of the class average. Percentages compare only what has been graded so far.
 - Transcript: CGPA ring, CGPA over time (line), grade mix (donut), semesters folded.
 - Grade report: completion ring and a degree map (one tile per course, by semester).
 - Study plan: credits climbing toward your degree total (line), with the current semester marked; semesters folded.
@@ -38,6 +41,10 @@ After updating the files, press the reload icon on Flex+ in `chrome://extensions
 - Talks to nothing but the portal. Fonts and images are embedded in the stylesheet, and no extension files are exposed to the page.
 - Check for new marks (on by default, switch in the popup): at most every 15 minutes, while you're on another portal page, Flex+ reloads your Marks and Attendance pages from flexstudent.nu.edu.pk with your existing session, reads them on this device and lights the dock if something is new. Nothing goes anywhere else.
 - Stores your settings (on/off, theme, dock) and, for the Home card, a small grade summary on this device only: SGPA and CGPA per semester, credits, assessment percentages and attendance percentages. It fills in as you open Transcript, Marks and Attendance. Nothing is sent anywhere.
+- Compare accounts: when a friend signs in to add their account, Flex+ reads their Marks and Attendance once and keeps a snapshot (name, photo, roll number, marks, attendance) on this device. Flex allows one session at a time, so comparisons use the latest snapshot and say how old it is. Remove an account in Profile to delete its data.
+- Student card edits stay on this device. The CNIC, phone number and email on the Home page are never read into storage.
+- On Marks, Flex+ asks the portal for the class average of current-semester courses (the same request as the Grand Total button), at most every 2 hours.
+- Hovering a portal link lets Chrome prerender read-only pages (Home, Marks, Attendance, Transcript and similar), so they open instantly. Pages with forms are never prerendered.
 - Portal text is inserted with `textContent` only.
 
 ## Safety
@@ -47,5 +54,6 @@ The extension hides and restyles the old layout but leaves every portal form, ta
 ## Development
 
 - `tools/build_assets.py` regenerates `content/assets.css` (embedded fonts, including Barlow Condensed under the SIL Open Font License, and gradient images from `C:\Graphic Background`).
-- `tools/harness.mjs <outDir> [all|desktop|interact|light|mobile|toggle|probe]` loads the extension in headless Chrome and serves the portal from pages saved in `C:\Flex+\html`, blocking every other host. `FX_PHOTO=<jpg>` serves a stand-in profile photo.
+- `tools/harness.mjs <outDir> [all|desktop|interact|light|mobile|toggle|probe|v111|perf]` loads the extension in headless Chrome and serves the portal from pages saved in `C:\Flex+\html`, blocking every other host. `FX_PHOTO=<jpg>` serves a stand-in profile photo, `FX_SAVED=<dir>` points at the saved pages on other machines, `FX_CLSAVG=1` mocks the class average request and `FX_NOSANDBOX=1` runs Chrome without its sandbox (containers). Plans `v111` (profile, card, GPA, comparison) and `perf` (Flex+ time per page) cover the newer features.
+- `content/model.js` holds the grading model (scales, totals, projections) with no DOM access; `tools/card_assets.py` cuts the seal and logotype for the student card into `content/card-assets.css`.
 - `tools/icons.mjs` renders the icons and `icons/logo.svg` from one shape: an F whose middle arm runs through the stem as a plus, off-white on a graphite tile. 16 and 32 px use a pixel-snapped cut. Set `CHROME=<path>` if Chrome is not in the default place.

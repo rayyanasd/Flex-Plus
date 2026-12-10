@@ -59,6 +59,8 @@
     star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
     check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
     line: '<path d="M3 12h4l3-6 4 12 3-6h4"/>',
+    gpa: '<rect x="4.5" y="2.5" width="15" height="19" rx="2.5"/><path d="M8 6.5h8v3H8z"/><path d="M8.5 13.5h.01M12 13.5h.01M15.5 13.5h.01M8.5 17h.01M12 17h.01M15.5 17h.01"/>',
+    compare: '<circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9.5" r="2.6"/><path d="M2.5 20a5.5 5.5 0 0 1 11 0M13 19.5a4.3 4.3 0 0 1 8.5-.5"/>',
   };
   const icon = (name, cls) => {
     const s = document.createElementNS(NS, "svg");
@@ -120,19 +122,25 @@
     $$(".fx-fold").forEach((d) => d.replaceWith(...$$(":scope > .fx-disclosure-body > :not([data-fx-own])", d)));
     $$("[data-fx-own]").forEach((n) => n.remove());
     $$(".fx-hidden").forEach((n) => n.classList.remove("fx-hidden"));
+    $$("[data-fx-orig]").forEach((n) => { n.textContent = n.dataset.fxOrig; delete n.dataset.fxOrig; n.classList.remove("fx-filled"); });
+    root.classList.remove("fx-gpa-on");
     $$("[data-fx-span]").forEach((n) => { n.colSpan = +n.dataset.fxSpan; delete n.dataset.fxSpan; });
     root.classList.remove("fx", "fx-boot");
   }
 
   try {
-    chrome.storage.local.get(settings, (s) => {
-      settings = Object.assign(settings, s || {});
+    const go = (s) => {
+      DB = s || {};
+      settings = Object.assign(settings, Object.fromEntries(Object.keys(settings).map((k) => [k, k in DB ? DB[k] : settings[k]])));
       if (!settings.enabled || !isPortalShell()) { bail(); return; }
       root.classList.add("fx"); applyTheme();
-      try { start(); } catch (e) { bail(e); }
-      root.classList.remove("fx-boot");
-    });
+      // A page Chrome prerenders (hover on a dock icon) builds when it is shown, so nothing is marked seen early.
+      const run = () => { performance.mark("fx-start"); try { start(); } catch (e) { bail(e); } root.classList.remove("fx-boot"); performance.mark("fx-ready"); };
+      if (document.prerendering) document.addEventListener("prerenderingchange", run, { once: true }); else run();
+    };
+    chrome.storage.local.get(null, go);
     chrome.storage.onChanged.addListener((ch) => {
+      for (const [k, v] of Object.entries(ch)) { if ("newValue" in v) DB[k] = v.newValue; else delete DB[k]; }
       if (ch.enabled) { location.reload(); return; }
       if (ch.theme) { settings.theme = ch.theme.newValue; applyTheme(); syncPaletteLabels(); }
       if (ch.bgCheck) settings.bgCheck = ch.bgCheck.newValue;
@@ -176,6 +184,10 @@
     page = route ? route[0] : null;
     nav = readNav();
     const user = readUser();
+    me = acctId(user.name);
+    dockUser = user;
+    rememberMe(user);
+    if (Array.isArray(settings.dock) && !settings.dock.includes("gpa") && !DB.fxGpaDock) { const d = settings.dock.slice(), at = d.indexOf("attendance"); d.splice(at >= 0 ? at + 1 : d.length - 1, 0, "gpa"); save({ dock: d, fxGpaDock: 1 }); }
     buildDock(user);
     loadFresh(() => paintDockFire());
     setTimeout(bgCheck, 2500);
@@ -187,17 +199,21 @@
     moveFilters();
     decorate();
     watch();
+    if (location.hash === "#gpa") openGpa(false);
+    prerenderLinks();
+    setTimeout(() => addingCheck(user), 400);
   }
 
   /* ---------------------------------------------------------------- Dock (port of React Bits <Dock />: magnifying icons, labels, open-page dot, hop, context menu) */
-  const DOCK_TOOLS = { search: ["Search", "search"], profile: ["Profile", "user"], settings: ["Settings", "settings"] };
-  const DOCK_DEFAULT = ["home", "marks", "attendance", "search", "profile", "settings"];
+  const DOCK_TOOLS = { gpa: ["GPA", "gpa"], search: ["Search", "search"], profile: ["Profile", "user"], settings: ["Settings", "settings"] };
+  const DOCK_DEFAULT = ["home", "marks", "attendance", "gpa", "search", "profile", "settings"];
   const DK = { base: 50, peak: 70, distance: 200, thickness: 68, gap: 10, round: 0.5, mass: 0.1, stiffness: 150, damping: 12, edge: 12 };
   const MENU_R = 10, TAIL = 9, TAIL_HALF = 9, MENU_GAP = 8, MARGIN = 8;
   let dockUser = null;
 
   function dockKeys() {
     const have = new Set(nav.map((n) => n.key).concat(Object.keys(DOCK_TOOLS)));
+    if (!nav.some((n) => n.key === "marks")) have.delete("gpa");
     const list = (Array.isArray(settings.dock) ? settings.dock : DOCK_DEFAULT).filter((k, i, a) => have.has(k) && a.indexOf(k) === i);
     if (!list.includes("settings")) list.push("settings"); // the way back to every other setting stays
     return list;
@@ -205,10 +221,11 @@
   function dockItem(key) {
     if (DOCK_TOOLS[key]) {
       const [label, ic] = DOCK_TOOLS[key];
+      if (key === "gpa") return { key, label, icon: ic, active: gpaOpen(), run: () => (gpaOpen() ? closeGpa() : openGpa()) };
       return { key, label, icon: ic, tool: true, run: (btn) => (key === "search" ? openPalette() : key === "profile" ? openProfile(btn) : openSettings(btn)) };
     }
     const n = nav.find((x) => x.key === key);
-    return n && { key, label: n.label, icon: n.icon, href: n.href, active: key === page };
+    return n && { key, label: n.label, icon: n.icon, href: n.href, active: key === page && !gpaOpen() };
   }
 
   function buildDock(user) {
@@ -424,17 +441,6 @@
     b = bubble(btn, m.box);
     if (keyboard) m.first()?.focus(); else b.list.focus({ preventScroll: true });
   }
-  function openProfile(btn) {
-    const u = dockUser || {};
-    const rows = [
-      ...(u.password ? [{ label: "Change password", icon: "password", run: () => (location.href = u.password.href) }] : []),
-      ...(u.logout ? [{ label: "Log out", icon: "logout", danger: true, run: () => (location.href = u.logout.href) }] : []),
-    ];
-    let b;
-    const m = menuRows(rows, () => b.close());
-    const head = h("div", { class: "fx-bubble-user" }, avatar(u, "fx-bubble-avatar"), h("span", { class: "fx-bubble-name", text: u.name || "Student" }));
-    b = bubble(btn, [head, rows.length ? h("span", { class: "fx-menu-sep" }) : null, m.box], "fx-bubble-profile");
-  }
   function openSettings(btn) {
     const seg = h("div", { class: "fx-theme-seg", role: "radiogroup", "aria-label": "Theme" });
     const paintSeg = () => seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x.dataset.v === (settings.theme || "dark"))));
@@ -508,6 +514,7 @@
 
     const commands = () => [
       ...nav.map((n) => ({ group: "Pages", label: n.label, icon: n.icon, run: () => (location.href = n.href), current: n.key === page })),
+      ...(nav.some((n) => n.key === "marks") ? [{ group: "Pages", label: "GPA calculator", icon: "gpa", run: () => openGpa(), current: gpaOpen() }] : []),
       { group: "Commands", label: themeLabel(), icon: root.dataset.fxTheme === "light" ? "moon" : "sun", run: toggleTheme },
       { group: "Commands", label: "Use the original portal", icon: "power", run: turnOff },
       ...(user.password ? [{ group: "Account", label: "Change password", icon: "password", run: () => (location.href = user.password.href) }] : []),
@@ -810,6 +817,537 @@
     tbody.append(h("tr", { class: "fx-calc", "data-fx-own": "", title: "Worked out by Flex+ from the graded items above" }, cells.map((c) => h("td", { class: "text-center fx-num", text: c }))));
   }
 
+  /* ---------------------------------------------------------------- Accounts, snapshots and grades (v1.11)
+     Flex keeps one signed-in session. Each account that signs in on this device leaves a snapshot of its marks and
+     attendance (numbers only) under its own keys, so comparisons never need a second session:
+       fxAcct:<id>  name, photo (small JPEG), roll, degree, campus     fxMarks:<id>  {sid, at, courses}     fxAtt:<id>  {sid, at, courses}
+     Every page type writes only its own key, so two open tabs can't overwrite each other's numbers. */
+  const M = self.FxModel;
+  let DB = {};                         // whole chrome.storage.local, read once per page
+  const dbSet = (patch) => { Object.assign(DB, patch); try { chrome.storage.local.set(patch); } catch {} };
+  const dbDel = (keys) => { keys.forEach((k) => delete DB[k]); try { chrome.storage.local.remove(keys); } catch {} };
+  const acctId = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  let me = "";                          // id of the account signed in now
+  const accounts = () => Object.keys(DB).filter((k) => k.startsWith("fxAcct:")).map((k) => DB[k]).filter((a) => a && a.id)
+    .sort((a, b) => (a.id === me ? -1 : b.id === me ? 1 : (a.added || 0) - (b.added || 0)));
+  const others = () => accounts().filter((a) => a.id !== me && (DB["fxMarks:" + a.id] || DB["fxAtt:" + a.id]));
+  const comparing = () => !!DB.fxCompare && others().length > 0;
+  const ago = (t) => { const s = Math.max(0, (Date.now() - t) / 1000); return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+  // Small photo for snapshots: the portal's photo URL only works while that account is signed in.
+  function photoData(src, cb) {
+    if (!src) return cb("");
+    const img = new Image();
+    img.onload = () => { try { const c = document.createElement("canvas"), S = 96, r = Math.min(img.naturalWidth, img.naturalHeight); if (!r) return cb(""); c.width = c.height = S; c.getContext("2d").drawImage(img, (img.naturalWidth - r) / 2, Math.max(0, (img.naturalHeight - r) * 0.2), r, r, 0, 0, S, S); cb(c.toDataURL("image/jpeg", 0.82)); } catch { cb(""); } };
+    img.onerror = () => cb("");
+    img.src = src;
+  }
+  function rememberMe(user, extra) {
+    if (!me) return;
+    const k = "fxAcct:" + me, old = DB[k] || {};
+    const next = Object.assign({ id: me, added: Date.now() }, old, { name: user.name || old.name, seen: Date.now() }, extra || {});
+    dbSet({ [k]: next, fxMe: me });
+    if (user.photo && (!old.photo || Date.now() - (old.photoAt || 0) > 7 * 864e5)) photoData(user.photo, (d) => { if (d) dbSet({ [k]: Object.assign({}, DB[k], { photo: d, photoAt: Date.now() }) }); });
+  }
+  const pack = (v) => (isFinite(v) ? Math.round(v * 1000) / 1000 : null);
+  const unpack = (v) => (v == null ? NaN : v);
+  // Marks page (live or fetched) -> courses [{code, name, section, cid, cats: [{name, items: [[w, o, t, a, min, max]]}]}]
+  function readMarks(doc) {
+    const portlet = $$(".m-portlet", doc).find((p) => $(".tab-content", p)); if (!portlet) return null;
+    return $$(".tab-content > .tab-pane", portlet).map((pane, i) => {
+      const sc = splitCourse(txt($("h5", pane)));
+      let cid = "";
+      const cats = [];
+      for (const cardEl of $$(".card", pane)) {
+        const btn = $(".card-header .btn-link", cardEl);
+        const oc = btn && btn.getAttribute("onclick"); const m = oc && oc.match(/ftn_calculateMarks\('?(\d+)/); if (m) cid = m[1];
+        const rows = $$("tr.calculationrow", cardEl); if (!rows.length) continue;
+        const v = (tr, c) => { const e = $("." + c, tr); return e ? num(txt(e)) : NaN; };
+        cats.push({ name: catName(btn), items: rows.map((tr) => [v(tr, "weightage"), v(tr, "ObtMarks"), v(tr, "GrandTotal"), v(tr, "AverageMarks"), v(tr, "MinMarks"), v(tr, "MaxMarks")].map(pack)) });
+        if (!cid) { const t = $("[class^='totalColumn_']", cardEl); const mm = t && t.className.match(/totalColumn_(\d+)/); if (mm) cid = mm[1]; }
+      }
+      return { code: sc.code || "c" + i, name: sc.name, section: sc.section, cid, cats };
+    });
+  }
+  const itemsOf = (cat) => cat.items.map(([w, o, t, a, mn, mx]) => ({ w: unpack(w), o: unpack(o), t: unpack(t), a: unpack(a), mn: unpack(mn), mx: unpack(mx) }));
+  const missingMode = () => ((DB.fxGpa || {}).missing === "zero" ? "zero" : "auto");
+  const summarize = (raw) => (raw || []).map((c) => M.course({ code: c.code, name: c.name, section: c.section, cats: c.cats.map((k) => ({ name: k.name, items: itemsOf(k) })) }, missingMode()));
+  // Attendance page (live or fetched) -> [{code, name, pct, p, a, l, n}]
+  function readAtt(doc) {
+    const portlet = $(".m-portlet--tabs", doc) || $$(".m-portlet", doc).find((p) => $(".tab-content", p)); if (!portlet) return null;
+    return $$(".tab-content > .tab-pane", portlet).map((pane) => {
+      const c = splitCourse(txt($$("h5", pane).find((e) => !e.closest(".progress"))));
+      const bar = $(".progress-bar", pane); let pct = bar ? num(txt(bar)) : NaN; if (!isFinite(pct) && bar) pct = num(bar.style.width);
+      const table = $("table", pane), marks = table ? rowsOf(table).map((tr) => txt(tr.lastElementChild).toUpperCase().slice(0, 1)).filter((m) => /[PAL]/.test(m)) : [];
+      const cnt = (x) => marks.filter((m) => m === x).length;
+      if (!isFinite(pct) && marks.length) pct = (100 * (marks.length - cnt("A"))) / marks.length;
+      return { code: c.code, name: c.name, pct: pack(pct), p: cnt("P"), a: cnt("A"), l: cnt("L"), n: marks.length };
+    });
+  }
+  // Only a newer or same semester replaces a stored snapshot.
+  function saveSnap(kind, id, sid, courses) {
+    if (!id || !courses) return;
+    const k = (kind === "marks" ? "fxMarks:" : "fxAtt:") + id, old = DB[k];
+    if (old && old.sid > sid) return;
+    dbSet({ [k]: { sid, at: Date.now(), courses } });
+  }
+
+  /* GPA rows for an account: every current course with credits, scheme, class MCA and what you expect on the rest.
+     Your edits (GPA page) win over the defaults. */
+  function gpaRows(id = me) {
+    const snap = DB["fxMarks:" + id]; if (!snap) return [];
+    const st = DB.stats || {}, credits = st.credits || {}, ed = (DB.fxGpa || {}).courses || {};
+    const sum = summarize(snap.courses);
+    const earlier = M.counted(((st.rows || []).filter((r) => r.term !== st.currentTerm)));
+    return sum.map((c) => {
+      const e = ed[c.code] || {};
+      const cr = isFinite(e.cr) ? e.cr : isFinite(credits[c.code]) ? credits[c.code] : (/^[A-Z]L\d/.test(c.code) || /\blab\b/i.test(c.name) ? 1 : 3);
+      const hasCls = isFinite(c.cls) && c.graded > 0;
+      const scheme = e.scheme || (hasCls ? "relative" : "absolute");
+      const mca = isFinite(e.mca) ? e.mca : hasCls ? c.cls : NaN;
+      const full = c.weighted ? clamp(c.held, 0, 100) : 0;           // weight of what has been graded so far, of 100
+      const exp = isFinite(e.exp) ? e.exp : c.you;                     // what you expect on the rest
+      const pct = c.weighted && isFinite(c.earned) ? c.earned + ((isFinite(exp) ? exp : 0) * (100 - full)) / 100 : exp;
+      const prev = earlier.get(c.code);
+      return { ...c, cr, scheme, mca, exp, pct: c.graded > 0 || isFinite(e.exp) ? pct : NaN, include: e.include !== false && cr > 0, done: full,
+        replaces: prev && e.repeat !== false ? { grade: prev.grade, cr: prev.cr, term: prev.term } : null, edited: e };
+    });
+  }
+  function projection(id = me) {
+    const rows = gpaRows(id).filter((r) => isFinite(r.pct));
+    const st = DB.stats || {}, past = (DB.fxGpa || {}).past;
+    const base = past && isFinite(past.cgpa) && isFinite(past.credits) ? past : (st.rows && st.rows.length ? { rows: st.rows.filter((r) => r.term !== st.currentTerm) } : st.past);
+    return Object.assign(M.project(rows, base), { rows });
+  }
+  function egpa() { const p = projection(); return isFinite(p.sgpa) ? { gpa: p.sgpa, cgpa: p.cgpa, n: p.rows.length } : null; }
+  // Legacy shape the Home card and badges read.
+  function marksStats(id = me) {
+    const snap = DB["fxMarks:" + id]; if (!snap) return null;
+    return { sid: snap.sid, courses: summarize(snap.courses).map((c) => ({ code: c.code, name: c.name, you: c.you, cls: c.cls, graded: c.graded, missed: c.missed,
+      cats: c.cats.filter((k) => k.graded).map((k) => ({ name: k.name, pct: k.weighted ? (k.held ? (100 * k.earned) / k.held : NaN) : (k.rawT ? (100 * k.rawO) / k.rawT : NaN) })) })) };
+  }
+
+  /* ---------------------------------------------------------------- Comparison: you and the accounts saved on this device */
+  // A face: the saved photo, or the first letter on a tinted disc. Each person keeps one tint everywhere.
+  const TINTS = ["#5b8cff", "#f59e0b", "#22c55e", "#ec4899", "#a78bfa", "#14b8a6", "#f97316", "#eab308"];
+  function face(p, cls = "") {
+    const tint = TINTS[(p.n || 0) % TINTS.length];
+    const el = h("span", { class: "fx-face " + cls, style: { "--tint": tint }, title: p.name || "" });
+    if (p.photo) el.append(h("img", { src: p.photo, alt: "", draggable: "false", onerror: (e) => e.target.replaceWith(h("b", { text: initialOf(p.name) })) }));
+    else el.append(h("b", { text: initialOf(p.name) }));
+    return el;
+  }
+  const initialOf = (name) => (String(name || "").trim().split(/\s+/).find((x) => !/^(muhammad|mohammad|m\.?|syed)$/i.test(x)) || "?")[0].toUpperCase();
+  const firstName = (name) => (String(name || "").trim().split(/\s+/).find((x) => !/^(muhammad|mohammad|muhammed|mohammed|m\.?|syed|hafiz|rana|malik|mian|sheikh)$/i.test(x)) || name || "").replace(/^./, (c) => c.toUpperCase());
+  // kind: "marks" | "att". You first (from the page you're on), then everyone else from their snapshots.
+  function comparePeople(kind) {
+    const list = accounts().filter((a) => a.id === me || DB[(kind === "marks" ? "fxMarks:" : "fxAtt:") + a.id]);
+    return list.map((a, n) => {
+      const snap = DB[(kind === "marks" ? "fxMarks:" : "fxAtt:") + a.id] || {};
+      const photo = a.id === me ? (DB["fxAcct:" + me] || {}).photo || (dockUser && dockUser.photo) : a.photo;
+      return { id: a.id, n, me: a.id === me, name: a.id === me ? "You" : firstName(a.name), full: a.name, photo, at: snap.at || 0, sid: snap.sid,
+        courses: kind === "marks" ? summarize(snap.courses) : (snap.courses || []).map((c) => Object.assign({}, c, { pct: unpack(c.pct) })) };
+    });
+  }
+  const raceLegend = (people) => h("span", { class: "fx-legend fx-race-legend" }, people.map((p) => h("span", { title: p.me ? "You, live" : `${p.full}, saved ${ago(p.at)}` }, face(p, "fx-legend-face"), p.name, p.me ? null : h("small", { text: ago(p.at) }))));
+  /* One row per course; every person sits on the track at their own percentage of what *they* have had graded, so someone
+     with fewer evaluations marked yet is not pushed down. Marks mode shows marks earned so far instead. */
+  function race(rows, people, o = {}) {
+    const max = o.max || 100;
+    const list = h("div", { class: "fx-dumbbells fx-race" });
+    list.append(h("div", { class: "fx-db fx-db-axis", "aria-hidden": "true" }, h("span"), h("span", { class: "fx-db-scale" }, (o.ticks || [0, 25, 50, 75, 100]).map((v) => h("span", { style: { left: (100 * v) / max + "%" }, text: String(v) }))), h("span")));
+    rows.forEach((r, i) => {
+      const pts = r.points.filter((x) => isFinite(x.v)).sort((a, b) => b.v - a.v);
+      const mine = pts.find((x) => x.p.me), rank = mine ? pts.indexOf(mine) + 1 : 0;
+      const track = h("span", { class: "fx-db-track" });
+      // Faces that would overlap step up and down so each stays visible.
+      const placed = [];
+      pts.slice().reverse().forEach((x, k) => {
+        const left = clamp((100 * x.v) / max), near = placed.filter((q) => Math.abs(q - left) < 3.6).length;
+        placed.push(left);
+        const f = face(x.p, "fx-race-face" + (x.p.me ? " fx-race-me" : ""));
+        f.style.left = (calm() ? left : 0) + "%"; f.style.setProperty("--dy", (near ? (near % 2 ? -1 : 1) * Math.ceil(near / 2) * 16 : 0) + "px");
+        f.title = `${x.p.me ? "You" : x.p.full}: ${x.text}`;
+        if (!calm()) setTimeout(() => later(() => { f.style.left = left + "%"; }), 120 + i * 60 + k * 30);
+        track.append(f);
+      });
+      if (pts.length > 1) { const lo = clamp((100 * pts[pts.length - 1].v) / max), hi = clamp((100 * pts[0].v) / max); track.prepend(h("i", { class: "fx-race-span", style: { left: lo + "%", width: hi - lo + "%" } })); }
+      list.append(h("button", { class: `fx-db fx-race-row fx-tone-${!mine ? "none" : rank === 1 ? "ok" : "mid"}`, type: "button", onclick: r.onclick, title: r.title || "", style: { "--i": i } },
+        h("span", { class: "fx-db-label", text: r.label }), track,
+        h("span", { class: "fx-db-val", title: mine ? mine.text : "" }, h("span", { text: mine ? mine.short || mine.text : "–" }), mine && pts.length > 1 ? h("small", { class: rank === 1 ? "up" : "down", text: `${rank}${["st", "nd", "rd"][rank - 1] || "th"}` }) : null)));
+    });
+    return list;
+  }
+  function marksRace(courses, people, abs, open, axis) {
+    return race(courses.map((c) => ({
+      label: c.code || c.name, onclick: () => open(c.i), title: c.name,
+      points: people.map((p) => {
+        const s = p.me ? c : (p.courses || []).find((x) => x.code === c.code);
+        if (!s || !s.graded) return { p, v: NaN };
+        return abs ? { p, v: s.weighted ? s.earned : NaN, short: fmt(s.earned, 1), text: `${fmt(s.earned, 1)} of ${fmt(s.held, 1)} so far` } : { p, v: s.you, short: fmt(s.you, 0) + "%", text: `${fmt(s.you, 1)}% of ${fmt(s.held, 1)} marks graded` };
+      }),
+    })), people, abs ? { max: axis.top, ticks: axis.ticks } : {});
+  }
+
+  /* ---------------------------------------------------------------- Adding an account for comparison */
+  // Flex signs one account in at a time. Adding one: sign out, sign in with the other account, Flex+ saves its numbers,
+  // then you sign back in. fxAdding remembers who started it, so the snapshot is taken once and you're told what to do next.
+  function startAdding() {
+    const u = dockUser || {};
+    dbSet({ fxAdding: { from: me, at: Date.now() } });
+    if (u.logout) location.href = u.logout.href;
+  }
+  function addingCheck(user) {
+    const ad = DB.fxAdding; if (!ad) return;
+    if (Date.now() - ad.at > 30 * 6e4) { dbDel(["fxAdding"]); return; }
+    if (!me || me === ad.from) return; // still the account that started it (or signed back in)
+    const done = (ok) => {
+      dbDel(["fxAdding"]);
+      const u = dockUser || {}, name = firstName(user.name);
+      toast(ok ? `Saved ${name}'s marks and attendance for comparison.` : `Couldn't read ${name}'s marks this time. They'll save when ${name} opens Marks.`,
+        u.logout ? { label: "Sign out", run: () => (location.href = u.logout.href) } : null, ok ? "Sign back in to your own account to compare." : "");
+    };
+    snapshotFromServer().then(done, () => done(false));
+  }
+  // Reads this account's Marks and Attendance pages from the portal (same session, same origin) and keeps the numbers.
+  function snapshotFromServer() {
+    const get = (key) => { const n = nav.find((x) => x.key === key); if (!n) return Promise.resolve(null); const u = new URL(n.href, location.href); if (u.origin !== location.origin) return Promise.resolve(null);
+      return fetch(u.href, { credentials: "same-origin" }).then((r) => (r.ok && !r.redirected ? r.text() : "")).then((t) => (t ? new DOMParser().parseFromString(t, "text/html") : null)); };
+    const sidOf = (doc) => { const s = doc && $("#SemId", doc); return +((s && s.value) || 0) || 0; };
+    return get("marks").then((doc) => { const m = doc && readMarks(doc); if (m) saveSnap("marks", me, sidOf(doc), m); return get("attendance").then((d2) => { const a = d2 && readAtt(d2); if (a) saveSnap("att", me, sidOf(d2), a); return !!(m || a); }); });
+  }
+  function toast(text, action, sub) {
+    $$(".fx-toast").forEach((t) => t.remove());
+    const t = h("div", { class: "fx-toast", role: "status", "data-fx-own": "" }, h("div", { class: "fx-toast-text" }, h("b", { text }), sub ? h("span", { text: sub }) : null),
+      action ? h("button", { type: "button", class: "fx-pill fx-pill-primary", text: action.label, onclick: () => { t.remove(); action.run(); } }) : null,
+      h("button", { type: "button", class: "fx-toast-x", "aria-label": "Dismiss", onclick: () => t.remove() }, icon("minus")));
+    document.body.append(t);
+    if (!action) setTimeout(() => t.remove(), 6000);
+  }
+
+  /* ---------------------------------------------------------------- Profile: student card, comparison switch, accounts */
+  function openProfile(btn) {
+    const u = dockUser || {};
+    let b;
+    const close = () => b && b.close();
+    const sw = (on, label, sub, onToggle, disabled) => h("button", { type: "button", class: "fx-menu-row fx-switch-row", role: "switch", "aria-checked": String(!!on), disabled: disabled || null, onclick: (e) => { e.stopPropagation(); onToggle(); } },
+      icon("line"), h("span", { class: "fx-switch-text" }, h("span", { text: label }), sub ? h("small", { text: sub }) : null), h("i", { class: "fx-toggle", "aria-hidden": "true" }));
+    const list = others();
+    const compareRow = sw(DB.fxCompare && list.length, "Compare accounts", list.length ? `${list.length} saved on this device` : "Add an account first", () => { dbSet({ fxCompare: !DB.fxCompare }); close(); if (page === "marks" || page === "attendance") location.reload(); else toast(DB.fxCompare ? "Comparison is on for Marks and Attendance." : "Comparison is off."); }, !list.length);
+    const people = list.map((a) => h("div", { class: "fx-acct" }, face({ name: a.name, photo: a.photo, n: accounts().indexOf(a) }, "fx-acct-face"),
+      h("span", { class: "fx-acct-text" }, h("span", { text: a.name }), h("small", { text: `Saved ${ago(Math.max((DB["fxMarks:" + a.id] || {}).at || 0, (DB["fxAtt:" + a.id] || {}).at || 0))}` })),
+      h("button", { type: "button", class: "fx-acct-x", title: `Remove ${a.name}`, "aria-label": `Remove ${a.name}`, onclick: (e) => { e.stopPropagation(); dbDel(["fxAcct:" + a.id, "fxMarks:" + a.id, "fxAtt:" + a.id, "fxCard:" + a.id]); openProfile(btn); } }, icon("minus"))));
+    const rows = [
+      { label: "Add an account to compare", icon: "user", run: () => confirmAdd(btn) },
+      { sep: true },
+      ...(u.password ? [{ label: "Change password", icon: "password", run: () => (location.href = u.password.href) }] : []),
+      ...(u.logout ? [{ label: "Log out", icon: "logout", danger: true, run: () => (location.href = u.logout.href) }] : []),
+    ];
+    const m = menuRows(rows, close);
+    const mini = idCard({ size: "sm" });
+    const cardBtn = h("button", { type: "button", class: "fx-card-peek", "aria-label": "Open your student card", onclick: () => { close(); openCardSheet(); } }, mini);
+    const head = h("div", { class: "fx-bubble-user" }, avatar(u, "fx-bubble-avatar"), h("span", { class: "fx-bubble-name", text: u.name || "Student" }));
+    b = bubble(btn, [head, cardBtn, h("span", { class: "fx-menu-sep" }), compareRow, people.length ? h("div", { class: "fx-accts" }, people) : null, h("span", { class: "fx-menu-sep" }), m.box], "fx-bubble-profile");
+    b.place();
+  }
+  function confirmAdd(btn) {
+    let b;
+    const body = h("div", { class: "fx-add" },
+      h("b", { text: "Add an account" }),
+      h("p", { text: "Flex lets one account sign in at a time. Flex+ will sign you out. Sign in with the other account, and Flex+ saves its marks and attendance on this device. Then sign back in to yours." }),
+      h("p", { class: "fx-add-note", text: "Only numbers and a small photo are kept, on this device. Remove an account any time from this menu." }),
+      h("div", { class: "fx-add-actions" },
+        h("button", { type: "button", class: "fx-pill", text: "Cancel", onclick: () => b.close() }),
+        h("button", { type: "button", class: "fx-pill fx-pill-primary", text: "Sign out and add", onclick: () => { b.close(); startAdding(); } })));
+    b = bubble(btn, body, "fx-bubble-add");
+  }
+
+  /* Student card: built from the real card's layout in HTML so every field can change; the photo comes from Flex.
+     The CNIC strip is scraped off (procedural scratches, drawn once), and the QR is a pattern made from the roll number. */
+  const CAMPUS = {
+    "Islamabad": ["ISB.NU.EDU.PK", "(051) 111 128 128"], "Lahore": ["LHR.NU.EDU.PK", "(042) 111 128 128"], "Karachi": ["KHI.NU.EDU.PK", "(021) 111 128 128"],
+    "Peshawar": ["PWR.NU.EDU.PK", "(091) 111 128 128"], "Chiniot-Faisalabad": ["CFD.NU.EDU.PK", "(041) 111 128 128"], "Multan": ["MUL.NU.EDU.PK", ""],
+  };
+  const DEPTS = ["Computer Science", "Software Engineering", "Artificial Intelligence", "Data Science", "Cyber Security", "Electrical Engineering", "Computer Engineering", "Management Sciences", "Accounting and Finance", "FinTech", "Business Analytics", "Sciences and Humanities"];
+  const DEPT_OF = [[/\(?CS\)?$|computer science/i, "Computer Science"], [/SE\)?$|software/i, "Software Engineering"], [/AI\)?$|artificial/i, "Artificial Intelligence"], [/DS\)?$|data science/i, "Data Science"],
+    [/CY\)?$|cyber/i, "Cyber Security"], [/EE\)?$|electrical/i, "Electrical Engineering"], [/CE\)?$|computer eng/i, "Computer Engineering"], [/BBA|BA\)?$|business/i, "Management Sciences"], [/AF\)?$|accounting/i, "Accounting and Finance"], [/FT\)?$|fintech/i, "FinTech"]];
+  function cardData() {
+    const a = DB["fxAcct:" + me] || {}, ed = DB["fxCard:" + me] || {}, u = dockUser || {};
+    const campusRaw = String(a.campus || "").trim(), campus = Object.keys(CAMPUS).find((c) => c.toLowerCase() === campusRaw.toLowerCase()) || campusRaw || "Islamabad";
+    const degree = String(a.degree || "").trim();
+    const y = +(String(a.batch || "").match(/(\d{4})/) || [])[1];
+    const d = {
+      name: a.name || u.name || "Student", roll: a.roll || "", degree, dept: (DEPT_OF.find(([re]) => re.test(degree)) || [])[1] || "",
+      campus, expiry: y ? (/spring/i.test(a.batch) ? `31/01/${y + 4}` : `31/07/${y + 4}`) : "", photo: u.photo || a.photo || "",
+    };
+    return Object.assign(d, Object.fromEntries(Object.entries(ed).filter(([, v]) => v != null && v !== "")));
+  }
+  let scrapeUrl = "";
+  // Scraped strip: the blue print scraped through to the white core, ragged edges, ink streaks left by the blade, scratches.
+  function scrapeTexture() {
+    if (scrapeUrl) return scrapeUrl;
+      const W = 420, H = 72, c = document.createElement("canvas"); c.width = W; c.height = H;
+      const g = c.getContext("2d");
+      let seed = 11; const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      // Ragged outline: random-walk edges, rounder at the ends where the blade started and stopped.
+      const top = [], bot = []; let a = 0, b = 0;
+      for (let x = 0; x <= W; x += 3) { a = Math.max(-5, Math.min(5, a + (R() - 0.5) * 2.4)); b = Math.max(-5, Math.min(5, b + (R() - 0.5) * 2.4));
+        const end = Math.min(x, W - x) < 24 ? (24 - Math.min(x, W - x)) * 0.55 : 0; top.push([x, 14 + a + end]); bot.push([x, H - 14 + b - end]); }
+      const path = () => { g.beginPath(); top.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); bot.slice().reverse().forEach(([x, y]) => g.lineTo(x, y)); g.closePath(); };
+      // Shadow of the torn print lip
+      g.save(); path(); g.shadowColor = "rgba(0,20,60,.55)"; g.shadowBlur = 2.5; g.shadowOffsetY = 1; g.fillStyle = "#e9edf2"; g.fill(); g.restore();
+      path(); g.save(); g.clip();
+      const core = g.createLinearGradient(0, 0, W, H); core.addColorStop(0, "#f1f3f6"); core.addColorStop(0.45, "#dde2e9"); core.addColorStop(1, "#eef0f3");
+      g.fillStyle = core; g.fillRect(0, 0, W, H);
+      // Grime and fine pits
+      for (let i = 0; i < 1400; i++) { g.fillStyle = `rgba(${R() < 0.6 ? "95,105,125" : "255,255,255"},${R() * 0.16})`; g.fillRect(R() * W, R() * H, 0.6 + R() * 1.8, 0.6 + R()); }
+      // Ink left behind in the blade's direction: denser at the edges, thin in the middle
+      g.lineCap = "round";
+      for (let i = 0; i < 160; i++) {
+        const edge = R() < 0.62, y = edge ? (R() < 0.5 ? 12 + R() * 12 : H - 12 - R() * 12) : 18 + R() * (H - 36);
+        const x = R() * W, len = 6 + R() * (edge ? 70 : 40), ang = -0.06 + R() * 0.12;
+        g.strokeStyle = `rgba(${30 + R() * 20},${80 + R() * 30},${175 + R() * 30},${edge ? 0.35 + R() * 0.5 : 0.12 + R() * 0.3})`;
+        g.lineWidth = edge ? 0.8 + R() * 2.4 : 0.4 + R() * 1.1;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke();
+      }
+      // Scratches cut into the plastic: dark line with a bright edge
+      for (let i = 0; i < 45; i++) {
+        const x = R() * W, y = 14 + R() * (H - 28), len = 25 + R() * 160, ang = -0.05 + R() * 0.1;
+        g.lineWidth = 0.5 + R() * 0.6;
+        g.strokeStyle = `rgba(90,100,120,${0.18 + R() * 0.3})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len); g.stroke();
+        g.strokeStyle = `rgba(255,255,255,${0.4 + R() * 0.4})`; g.beginPath(); g.moveTo(x, y + 0.8); g.lineTo(x + Math.cos(ang) * len, y + 0.8 + Math.sin(ang) * len); g.stroke();
+      }
+      // Islands of print that held on
+      for (let i = 0; i < 14; i++) {
+        const x = R() * W, y = 16 + R() * (H - 32), r = 0.7 + R() * 1.8;
+        g.fillStyle = `rgba(33,96,196,${0.5 + R() * 0.45})`; g.beginPath();
+        for (let k = 0; k < 7; k++) { const t = (k / 7) * Math.PI * 2; g.lineTo(x + Math.cos(t) * r * (0.5 + R()) * 1.8, y + Math.sin(t) * r * (0.5 + R())); }
+        g.fill();
+      }
+      g.restore();
+      // Bright lip where the print lifted
+      g.strokeStyle = "rgba(255,255,255,.7)"; g.lineWidth = 0.8;
+      g.beginPath(); top.forEach(([x, y], i) => (i ? g.lineTo(x, y + 0.6) : g.moveTo(x, y + 0.6))); g.stroke();
+      return (scrapeUrl = c.toDataURL("image/png"));
+  }
+  // Decorative QR-like pattern seeded by the roll number (finder squares and modules; it encodes nothing).
+  function qrPattern(seedText) {
+    const N = 25, s = svgEl("svg", { viewBox: `0 0 ${N} ${N}`, class: "fx-qr", "aria-hidden": "true", "shape-rendering": "crispEdges" });
+    let seed = 0; for (const ch of String(seedText || "flex")) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0; seed = seed || 1;
+    const R = () => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) / 4294967296; };
+    const finder = (x, y) => x < 8 && y < 8 || x >= N - 8 && y < 8 || x < 8 && y >= N - 8;
+    let d = "";
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (!finder(x, y) && (R() < 0.5 || (x === 6 || y === 6) && (x + y) % 2 === 0)) d += `M${x} ${y}h1v1h-1z`;
+    for (const [fx, fy] of [[0, 0], [N - 7, 0], [0, N - 7]]) d += `M${fx} ${fy}h7v7h-7zM${fx + 1} ${fy + 1}v5h5v-5zM${fx + 2} ${fy + 2}h3v3h-3z`;
+    s.append(svgEl("path", { d, "fill-rule": "evenodd" }));
+    return s;
+  }
+  const cardGlyph = (k) => { const s = svgEl("svg", { viewBox: "0 0 24 24", class: "fx-id-glyph", "aria-hidden": "true" });
+    s.innerHTML = k === "globe" ? '<circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2.5 12h19M12 2.5c3 3.2 3 15.8 0 19M12 2.5c-3 3.2-3 15.8 0 19M4.5 7h15M4.5 17h15" fill="none" stroke="currentColor" stroke-width="1.5"/>'
+      : '<circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M9.2 6.6l1.3 2.6c.2.4.1.9-.2 1.2l-.9.9c.7 1.5 1.9 2.7 3.4 3.4l.9-.9c.3-.3.8-.4 1.2-.2l2.6 1.3c.4.2.6.7.5 1.1-.4 1.3-1.6 2.2-3 2-4-.6-7.2-3.8-7.8-7.8-.2-1.4.7-2.6 2-3 .4-.1.8.1 1 .4z" fill="#2160c4"/>';
+    return s; };
+  function idCard(o = {}) {
+    const d = cardData(), site = CAMPUS[d.campus] || ["", ""];
+    const photo = h("span", { class: "fx-id-photo" });
+    if (d.photo) photo.append(h("img", { src: d.photo, alt: "", draggable: "false", onerror: (e) => e.target.replaceWith(h("b", { text: initialOf(d.name) })) })); else photo.append(h("b", { text: initialOf(d.name) }));
+    const front = h("div", { class: "fx-id-front" },
+      h("div", { class: "fx-id-top" }, h("i", { class: "fx-id-seal" }),
+        h("div", { class: "fx-id-uni" }, h("b", { text: "National University" }), h("span", { text: "of Computer & Emerging Sciences" }), h("em", { text: `${d.campus} Campus` })),
+        h("i", { class: "fx-id-logo" })),
+      h("div", { class: "fx-id-wave" }), photo,
+      h("div", { class: "fx-id-name", text: d.name }),
+      h("div", { class: "fx-id-roll" }, h("span", { text: d.roll }), h("span", { text: d.degree })),
+      h("i", { class: "fx-id-rule" }),
+      h("div", { class: "fx-id-low" }, h("span", { class: "fx-id-qr" }, qrPattern(d.roll || d.name)),
+        h("div", { class: "fx-id-facts" },
+          h("div", { class: "fx-id-scrape", style: { "--scrape": `url("${scrapeTexture()}")` }, title: "CNIC removed" }),
+          d.expiry ? h("div", null, h("b", { text: "Expiry: " }), d.expiry) : null,
+          d.dept ? h("div", null, h("b", { text: "Dept: " }), d.dept) : null)),
+      h("div", { class: "fx-id-foot" }, site[0] ? h("span", null, cardGlyph("globe"), site[0]) : null, site[1] ? h("span", null, cardGlyph("phone"), site[1]) : null),
+      h("i", { class: "fx-id-glare" }));
+    const el = h("div", { class: `fx-idcard fx-idcard-${o.size || "lg"}` }, h("div", { class: "fx-id-edge" }), front);
+    const scene = h("div", { class: "fx-id-scene" + (o.size === "sm" ? " fx-id-scene-sm" : "") }, el);
+    tilt(scene, el);
+    return scene;
+  }
+  // Pointer tilt: one transform per frame while the pointer is over the card, nothing otherwise.
+  function tilt(scene, el) {
+    if (calm()) return;
+    let raf = 0, tx = 0, ty = 0, gx = 50, gy = 30;
+    const paint = () => { raf = 0; el.style.transform = `rotateX(${ty}deg) rotateY(${tx}deg)`; el.style.setProperty("--gx", gx + "%"); el.style.setProperty("--gy", gy + "%"); };
+    scene.addEventListener("pointermove", (e) => {
+      const r = scene.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      tx = (x - 0.5) * 24; ty = (0.5 - y) * 18; gx = x * 100; gy = y * 100;
+      scene.classList.add("fx-id-live");
+      if (!raf) raf = requestAnimationFrame(paint);
+    });
+    scene.addEventListener("pointerleave", () => { tx = 0; ty = 0; gx = 50; gy = 30; scene.classList.remove("fx-id-live"); if (!raf) raf = requestAnimationFrame(paint); });
+  }
+  function openCardSheet() {
+    $$(".fx-sheet").forEach((s) => s.remove());
+    const slot = h("div", { class: "fx-sheet-card" });
+    const draw = () => slot.replaceChildren(idCard({ size: "lg" }));
+    const d = cardData(), ed = Object.assign({}, DB["fxCard:" + me] || {});
+    const set = (k, v) => { ed[k] = v; dbSet({ ["fxCard:" + me]: Object.assign({}, ed) }); draw(); };
+    const field = (k, label, input) => h("label", { class: "fx-field" }, h("span", { text: label }), input);
+    const text = (k, ph) => { const i = h("input", { type: "text", value: d[k] || "", placeholder: ph || "", spellcheck: "false" }); i.addEventListener("input", () => set(k, i.value.trim())); return i; };
+    const pick = (k, opts) => { const s = h("select", null, opts.map((o) => h("option", { value: o, text: o }))); if (!opts.includes(d[k]) && d[k]) s.prepend(h("option", { value: d[k], text: d[k] })); s.value = d[k] || opts[0]; s.addEventListener("change", () => set(k, s.value)); return s; };
+    const form = h("div", { class: "fx-sheet-form" },
+      h("h2", { text: "Your card" }), h("p", { class: "fx-sheet-sub", text: "Filled in from Flex. Change anything; it stays on this device. The CNIC is scraped off." }),
+      field("name", "Name", text("name")), field("roll", "Roll number", text("roll", "25F-0000")),
+      h("div", { class: "fx-field-row" }, field("degree", "Degree", text("degree", "BS(CS)")), field("expiry", "Expiry", text("expiry", "31/07/2029"))),
+      field("campus", "Campus", pick("campus", Object.keys(CAMPUS))), field("dept", "Department", pick("dept", DEPTS)),
+      h("div", { class: "fx-sheet-actions" }, h("button", { type: "button", class: "fx-pill", text: "Reset to Flex", onclick: () => { dbDel(["fxCard:" + me]); sheet.remove(); openCardSheet(); } }),
+        h("button", { type: "button", class: "fx-pill fx-pill-primary", text: "Done", onclick: () => shut() })));
+    const sheet = h("div", { class: "fx-sheet", role: "dialog", "aria-label": "Student card", "data-fx-own": "" },
+      h("div", { class: "fx-sheet-scrim", onclick: () => shut() }),
+      h("div", { class: "fx-sheet-panel" }, slot, form));
+    const shut = () => { document.removeEventListener("keydown", esc, true); sheet.classList.add("fx-out"); setTimeout(() => sheet.remove(), calm() ? 0 : 180); };
+    const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); shut(); } };
+    document.addEventListener("keydown", esc, true);
+    draw(); document.body.append(sheet);
+    $("input", form)?.focus({ preventScroll: true });
+  }
+
+  /* ---------------------------------------------------------------- GPA page: shown in place of the portal content (#gpa) */
+  const gpaOpen = () => root.classList.contains("fx-gpa-on");
+  function openGpa(push = true) {
+    if (gpaOpen()) return;
+    root.classList.add("fx-gpa-on");
+    if (push) history.pushState({ fxGpa: 1 }, "", location.pathname + location.search + "#gpa");
+    document.title = "GPA · Flex+";
+    renderGpa();
+    window.scrollTo(0, 0);
+    buildDock(dockUser);
+  }
+  function closeGpa(pop) {
+    if (!gpaOpen()) return;
+    root.classList.remove("fx-gpa-on"); $("#fx-gpa")?.remove();
+    if (!pop && location.hash === "#gpa") history.pushState(null, "", location.pathname + location.search);
+    const r = routeOf(location.pathname); document.title = (r ? r[2] : "Flex") + " · Flex+";
+    buildDock(dockUser);
+  }
+  addEventListener("popstate", () => { if (location.hash === "#gpa") openGpa(false); else closeGpa(true); });
+  const gradeTone = (g) => (!g ? "" : /^A/.test(g) ? "good" : /^B/.test(g) ? "good" : /^C/.test(g) ? "mid" : "low");
+  function renderGpa() {
+    $("#fx-gpa")?.remove();
+    const view = h("section", { id: "fx-gpa", "data-fx-own": "" });
+    content.prepend(view);
+    const head = h("header", { class: "fx-banner fx-rise" }, h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: "GPA" })), h("div", { class: "fx-banner-aside" }));
+    view.append(head);
+    const marksLink = (nav.find((x) => x.key === "marks") || {}).href;
+    if (!DB["fxMarks:" + me]) {
+      view.append(card(null, null, h("div", { class: "fx-empty-state" }, icon("marks"), h("b", { text: "Open Marks once" }), h("span", { text: "Flex+ reads this semester's courses from your Marks page, then works out your GPA here." }),
+        marksLink ? h("a", { class: "fx-pill fx-pill-primary", href: marksLink, text: "Open Marks" }) : null)));
+      return;
+    }
+    const G = () => Object.assign({ courses: {} }, DB.fxGpa || {});
+    const edit = (code, patch) => { const g = G(); g.courses = Object.assign({}, g.courses, { [code]: Object.assign({}, g.courses[code], patch) }); dbSet({ fxGpa: g }); update(); };
+    const st = DB.stats || {};
+    const pills = h("div", { class: "fx-bigstats" });
+    aside(head).append(pills);
+    // Courses
+    const list = h("div", { class: "fx-gpa-list" });
+    const listHead = h("div", { class: "fx-gpa-row fx-gpa-head", "aria-hidden": "true" }, ["Course", "Credits", "Grading", "Graded so far", "On the rest", "Class MCA", "Projected", "Grade"].map((t) => h("span", { text: t })));
+    const rowsBox = h("div", { class: "fx-gpa-rows" });
+    list.append(listHead, rowsBox);
+    const numIn = (val, ph, onset, o = {}) => {
+      const i = h("input", { type: "number", inputmode: "decimal", min: o.min ?? 0, max: o.max ?? 100, step: o.step ?? "any", value: isFinite(val) ? String(Math.round(val * 100) / 100) : "", placeholder: ph, "aria-label": o.label || "" });
+      i.addEventListener("change", () => { const v = parseFloat(i.value); onset(isFinite(v) ? v : null); });
+      return i;
+    };
+    const cells = new Map();
+    const build = () => {
+      rowsBox.replaceChildren();
+      for (const r of gpaRows()) {
+        const seg = h("div", { class: "fx-theme-seg fx-gpa-seg", role: "radiogroup", "aria-label": `Grading for ${r.code}` },
+          [["relative", "Relative"], ["absolute", "Absolute"]].map(([v, t]) => h("button", { type: "button", role: "radio", "aria-checked": String(r.scheme === v), "data-v": v, onclick: () => { edit(r.code, { scheme: v }); seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x.dataset.v === v))); } }, t)));
+        const inc = h("input", { type: "checkbox", checked: r.include || null, "aria-label": `Count ${r.code}` });
+        inc.addEventListener("change", () => edit(r.code, { include: inc.checked }));
+        const graded = h("span", { class: "fx-gpa-graded" }), proj = h("b", { class: "fx-gpa-proj" }), grade = h("span", { class: "fx-gpa-grade" }), need = h("div", { class: "fx-gpa-need" });
+        const mcaIn = numIn(r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 1) : "–", (v) => edit(r.code, { mca: v }), { label: `Class MCA for ${r.code}` });
+        const expIn = numIn(r.edited.exp, isFinite(r.you) ? fmt(r.you, 1) : "–", (v) => edit(r.code, { exp: v }), { label: `Expected percent on the rest of ${r.code}` });
+        const crIn = numIn(r.edited.cr, String(r.cr), (v) => edit(r.code, { cr: v }), { max: 6, step: 1, label: `Credits for ${r.code}` });
+        const rep = r.replaces ? h("button", { type: "button", class: "fx-tag fx-gpa-rep" + (r.edited.repeat === false ? " fx-off" : ""), title: "A repeated course counts only its latest attempt", onclick: () => edit(r.code, { repeat: r.edited.repeat === false }) }, `Repeat, replaces ${r.replaces.grade}`) : null;
+        const row = h("div", { class: "fx-gpa-row", "data-code": r.code },
+          h("label", { class: "fx-gpa-course" }, inc, h("span", { class: "fx-gpa-name" }, h("span", { class: "fx-course-code", text: r.code }), h("span", { class: "fx-gpa-title", text: r.name, title: r.name }), rep)),
+          h("span", { class: "fx-gpa-cell", "data-k": "Credits" }, crIn), h("span", { class: "fx-gpa-cell", "data-k": "Grading" }, seg), h("span", { class: "fx-gpa-cell", "data-k": "Graded so far" }, graded),
+          h("span", { class: "fx-gpa-cell", "data-k": "On the rest" }, expIn, h("i", { text: "%" })), h("span", { class: "fx-gpa-cell fx-gpa-mca", "data-k": "Class MCA" }, mcaIn, h("i", { text: "%" })),
+          h("span", { class: "fx-gpa-cell", "data-k": "Projected" }, proj), h("span", { class: "fx-gpa-cell", "data-k": "Grade" }, grade), need);
+        cells.set(r.code, { graded, proj, grade, need, row, mcaIn, expIn });
+        rowsBox.append(row);
+      }
+    };
+    // Before this semester
+    const pastBox = h("div", { class: "fx-card-body fx-gpa-past" });
+    const settingsBox = h("div", { class: "fx-card-body fx-gpa-settings" });
+    const tableBox = h("div", { class: "fx-card-body fx-gpa-table" });
+    const update = () => {
+      const p = projection(), byCode = new Map(p.courses.map((c) => [c.code, c]));
+      for (const r of gpaRows()) {
+        const c = cells.get(r.code); if (!c) continue;
+        const pc = byCode.get(r.code);
+        c.row.classList.toggle("fx-gpa-off", !r.include);
+        c.mcaIn.placeholder = isFinite(r.cls) ? fmt(r.cls, 1) : "–"; c.row.querySelector(".fx-gpa-mca").classList.toggle("fx-dim", r.scheme !== "relative");
+        c.graded.replaceChildren(r.graded ? h("span", null, h("b", { text: fmt(r.you, 1) + "%" }), h("small", { text: r.weighted ? ` of ${fmt(r.done, 0)}` : ` raw` })) : h("small", { text: "Nothing yet" }));
+        c.proj.textContent = isFinite(r.pct) ? fmt(r.pct, 1) + "%" : "–";
+        const g = pc && pc.grade;
+        c.grade.replaceChildren(g ? h("span", { class: "fx-g-pill", "data-tone": gradeTone(g) }, h("b", { text: g }), h("small", { text: fmt(M.POINTS[g], 2) })) : h("small", { text: "–" }));
+        // What it takes to reach the next grade, if anything is left to mark.
+        let note = "";
+        const nx = isFinite(r.pct) && M.nextGrade(r.pct, r.scheme, r.mca);
+        const left = r.weighted ? 100 - r.done : 0;
+        if (nx && left > 0.5) {
+          const needPct = ((nx.at - 0.5 - r.earned) / left) * 100;
+          note = needPct <= 100 ? `${fmt(Math.max(0, needPct), 0)}% on the remaining ${fmt(left, 0)} marks gets ${nx.grade}` : `${nx.grade} is out of reach on the remaining ${fmt(left, 0)} marks`;
+        } else if (r.weighted && left <= 0.5 && r.graded) note = "Every mark is in.";
+        c.need.textContent = note;
+      }
+      pills.replaceChildren(bigStat(isFinite(p.sgpa) ? fmt(p.sgpa, 2) : "–", "projected SGPA"), bigStat(isFinite(p.cgpa) ? fmt(p.cgpa, 2) : "–", "projected CGPA"));
+      // Before this semester
+      const g = G(), past = g.past || {}, base = M.project([], (st.rows || []).length ? { rows: st.rows } : null);
+      const sems = st.sems || [], last = sems[sems.length - 1] || {};
+      pastBox.replaceChildren(
+        h("div", { class: "fx-field-row" },
+          h("label", { class: "fx-field" }, h("span", { text: "CGPA before this semester" }), numIn(past.cgpa, isFinite(base.cgpa) ? fmt(base.cgpa, 2) : isFinite(last.cgpa) ? fmt(last.cgpa, 2) : "–", (v) => { const gg = G(); gg.past = Object.assign({}, gg.past, { cgpa: v }); dbSet({ fxGpa: gg }); update(); }, { max: 4, label: "CGPA before this semester" })),
+          h("label", { class: "fx-field" }, h("span", { text: "Credits counted in it" }), numIn(past.credits, isFinite(base.cgpa) ? String(sumCr(st.rows)) : "–", (v) => { const gg = G(); gg.past = Object.assign({}, gg.past, { credits: v }); dbSet({ fxGpa: gg }); update(); }, { max: 400, step: 1, label: "Credits counted in it" }))),
+        h("p", { class: "fx-gpa-fine", text: (st.rows || []).length ? "Worked out from your transcript: the latest attempt of each course, without W, I, S and non-credit courses. Type over it to try other numbers." : "Open Transcript once and Flex+ fills these in." }));
+      settingsBox.replaceChildren(
+        h("div", { class: "fx-set-row" }, h("span", { class: "fx-set-label", text: "A mark shown as “-”" }),
+          h("div", { class: "fx-theme-seg", role: "radiogroup" }, [["auto", "Wait for it"], ["zero", "Count as zero"]].map(([v, t]) => h("button", { type: "button", role: "radio", "aria-checked": String(missingMode() === v), onclick: () => { const gg = G(); gg.missing = v; dbSet({ fxGpa: gg }); build(); update(); } }, t)))),
+        h("p", { class: "fx-gpa-fine", text: "Wait for it: a “-” after your last graded item in a section is treated as not entered yet. Earlier ones count as missed (zero), which is how Flex totals them." }),
+        h("button", { type: "button", class: "fx-pill", text: "Reset my changes", onclick: () => { const gg = G(); dbSet({ fxGpa: { missing: gg.missing } }); build(); update(); } }));
+      // Grade table for the course you're looking at
+      const pickCode = tableBox.dataset.code || (p.courses.find((c) => c.scheme === "relative" && isFinite(c.mca)) || p.courses[0] || {}).code;
+      const sel = p.courses.find((c) => c.code === pickCode) || p.courses[0];
+      tableBox.replaceChildren(sel ? gradeStrip(sel) : h("span", { text: "No course to show." }));
+      if (sel) tableBox.prepend(h("div", { class: "fx-switch fx-switch-sm" }, p.courses.map((c) => h("button", { type: "button", class: "fx-switch-item" + (c.code === sel.code ? " fx-on" : ""), text: c.code, onclick: () => { tableBox.dataset.code = c.code; update(); } }))));
+    };
+    build();
+    view.append(card("This semester", h("span", { class: "fx-card-meta-text", text: "Type over any number. Empty means Flex+'s estimate." }), list, "fx-gpa-card"));
+    view.append(h("div", { class: "fx-split" }, card("Before this semester", null, pastBox), card("Missing marks", null, settingsBox)));
+    view.append(card("Where each grade starts", null, tableBox));
+    view.append(card("How FAST grades", null, h("div", { class: "fx-card-body fx-gpa-rules" },
+      h("p", { text: "Your course percentage is rounded to the nearest whole number, then graded on one of two schemes. Your teacher names the scheme in the course outline." }),
+      h("p", null, h("b", { text: "Absolute: " }), "A+ from 90, A 86, A- 82, B+ 78, B 74, B- 70, C+ 66, C 62, C- 58, D+ 54, D 50, below that F."),
+      h("p", null, h("b", { text: "Relative: " }), "Flex works out the Modified Class Average (MCA), the class average after outliers are dropped with the IQR method. Rounded, the MCA sits in the middle of a C+ if it's below 50, a B- from 50 to 64, or a B from 65. That grade covers MCA ± 2, and every other grade is 5 points wide. 50% always passes and 90% always earns an A. The table stops at 30% for a pass and 65% for an A."),
+      h("p", null, h("b", { text: "GPA: " }), "SGPA and CGPA average grade points by credit hours (A+ and A 4.00, A- 3.67, B+ 3.33, B 3.00, B- 2.67, C+ 2.33, C 2.00, C- 1.67, D+ 1.33, D 1.00, F 0). W, I and non-credit courses carry no points, and a repeated course counts only its latest attempt."),
+      h("p", { class: "fx-gpa-fine", text: "Source: NUCES Grading Policy, effective Spring 2020. Flex+ uses the class average so far as the MCA until you type the real one in; Flex shows the MCA once grades are out." }))));
+    update();
+  }
+  const sumCr = (rows) => { let n = 0; for (const r of M.counted(rows || []).values()) n += r.cr; return n; };
+  // One course's grade starts on a 0-100 strip, with your projected percentage marked.
+  function gradeStrip(c) {
+    const t = M.tableFor(c.scheme, c.mca), ent = Object.entries(t).sort((a, b) => a[1] - b[1]);
+    const lo = Math.max(0, Math.min(...ent.map((e) => e[1])) - 10), span = 100 - lo, x = (v) => clamp(((v - lo) / span) * 100);
+    const strip = h("div", { class: "fx-gstrip" });
+    ent.forEach(([g, s], i) => {
+      const end = i + 1 < ent.length ? ent[i + 1][1] : 100;
+      strip.append(h("span", { class: "fx-gstrip-band", "data-tone": gradeTone(g), style: { left: x(s) + "%", width: x(end) - x(s) + "%" }, title: `${g} from ${s}%` }, h("b", { text: g }), h("small", { text: s })));
+    });
+    if (isFinite(c.pct)) { const at = x(Math.round(c.pct)); strip.append(h("i", { class: "fx-gstrip-you", style: { left: at + "%", "--tx": at > 92 ? "-100%" : at < 8 ? "0%" : "-50%" } }, h("span", { text: `You ${fmt(c.pct, 0)}%` }))); }
+    return h("div", null, h("p", { class: "fx-gpa-fine", text: c.scheme === "relative" && isFinite(c.mca) ? `${c.code}, relative, MCA ${fmt(c.mca, 0)}% (rounded ${Math.round(c.mca)}). F below ${ent[0][1]}%.` : `${c.code}, absolute. F below 50%.` }), strip);
+  }
+
   /* ---------------------------------------------------------------- Grade summary kept on this device for the Home card */
   // Holds numbers only (GPAs, course codes, percentages, credits). Never leaves chrome.storage.local.
   // What is new since you last looked. Only pages you open are read (no requests), so "new" means new since that page last loaded.
@@ -854,8 +1392,8 @@
   const flame = (cls = "") => pixelFire("fx-flame " + cls);
   let freshCache = {};
   const FRESH_MS = 3 * 864e5;
-  function loadFresh(cb) { try { chrome.storage.local.get({ fresh: {} }, (r) => { freshCache = (r && r.fresh) || {}; cb(freshCache); }); } catch { cb({}); } }
-  function saveFresh(area, val) { freshCache = Object.assign({}, freshCache, { [area]: val }); try { chrome.storage.local.set({ fresh: freshCache }); } catch {} }
+  function loadFresh(cb) { freshCache = DB.fresh || {}; cb(freshCache); }
+  function saveFresh(area, val) { freshCache = Object.assign({}, freshCache, { [area]: val }); dbSet({ fresh: freshCache }); }
   const freshKeys = (area) => { const a = freshCache[area]; return a ? a.fresh.filter((x) => Date.now() - x.at < FRESH_MS).map((x) => x.k) : []; };
   // keys: everything on the page now. Returns the set that is new, and ack(prefix) to mark a course as seen.
   function trackFresh(area, sid, keys, cb) {
@@ -908,8 +1446,10 @@
           setTimeout(() => fetch(u.href, { credentials: "same-origin" }).then((res) => (res.ok && !res.redirected ? res.text() : ""))
             .then((html) => {
               if (!html) return;
-              const keys = read(new DOMParser().parseFromString(html, "text/html"));
+              const doc = new DOMParser().parseFromString(html, "text/html"), keys = read(doc);
               if (keys && keys.length) trackFresh(area, sid, keys, () => {});
+              // Keeps this account's comparison snapshot fresh too.
+              if (area === "marks") saveSnap("marks", me, sid, readMarks(doc)); else saveSnap("att", me, sid, readAtt(doc));
             }).catch(() => {}), n * 1500);
         });
       });
@@ -942,8 +1482,9 @@
     }
   }
 
-  function loadStats(cb) { const run = (st) => { try { cb(st); } catch (e) { console.warn("[Flex+]", e); } }; try { chrome.storage.local.get({ stats: {} }, (r) => run((r && r.stats) || {})); } catch { run({}); } }
-  function saveStats(fn) { try { chrome.storage.local.get({ stats: {} }, (r) => { const old = (r && r.stats) || {}; chrome.storage.local.set({ stats: Object.assign({}, old, fn(old)) }); }); } catch {} }
+  function loadStats(cb) { const st = Object.assign({}, DB.stats || {}), m = marksStats(); if (m) st.marks = m; else delete st.marks; try { cb(st); } catch (e) { console.warn("[Flex+]", e); } }
+  // Re-reads before writing, so a write from another tab in between isn't lost.
+  function saveStats(fn) { try { chrome.storage.local.get({ stats: {} }, (r) => { const old = (r && r.stats) || {}; const next = Object.assign({}, old, fn(old)); delete next.marks; DB.stats = next; chrome.storage.local.set({ stats: next }); }); } catch {} }
   const semId = () => { const u = new URLSearchParams(location.search).get("semid"); const s = $("#SemId"); return +(u || (s && s.value) || 0) || 0; };
   // FAST absolute scale, used only for the estimate.
   const SCALE = [[90, 4], [86, 4], [82, 3.67], [78, 3.33], [74, 3], [70, 2.67], [66, 2.33], [62, 2], [58, 1.67], [54, 1.33], [50, 1], [0, 0]];
@@ -951,13 +1492,6 @@
   // Each assessment type keeps one colour everywhere, so the bars and the key read at a glance.
   const catTone = (name) => { const n = String(name).trim(); const i = /assign|home\s*work/i.test(n) ? 1 : /quiz/i.test(n) ? 2 : /sessional[\s-]*(ii|2)$|mid[\s-]*(ii|2)/i.test(n) ? 4 : /sessional|mid/i.test(n) ? 3 : /final/i.test(n) ? 5 : /project/i.test(n) ? 6 : /lab|practical/i.test(n) ? 7 : 8; return "cat" + i; };
   const isLab = (c) => /^[A-Z]L\d/.test(c.code) || /\blab\b/i.test(c.name);
-  function egpa(st) {
-    const list = ((st.marks || {}).courses || []).filter((c) => c.graded > 0 && isFinite(c.you));
-    if (!list.length) return null;
-    let q = 0, cr = 0;
-    for (const c of list) { const w = (st.credits || {})[c.code] || (isLab(c) ? 1 : 3); q += points(c.you) * w; cr += w; }
-    return { gpa: q / cr, n: list.length };
-  }
   function badgesOf(st) {
     const out = [], sems = st.sems || [], last = sems[sems.length - 1], prev = sems[sems.length - 2];
     const marks = ((st.marks || {}).courses || []).filter((c) => c.graded > 0);
@@ -1094,6 +1628,8 @@
       const hr = new Date().getHours();
       const greet = hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
       const get = (re) => (uniPairs.find((p) => re.test(p.k)) || {}).v || "";
+      // For the student card: who this account is (no CNIC, phone or email is kept).
+      rememberMe(user, Object.fromEntries([["roll", get(/roll/i)], ["degree", get(/degree/i)], ["campus", get(/campus/i)], ["section", get(/section/i)], ["batch", get(/batch/i)], ["name", fullName]].filter(([, v]) => v)));
 
       const t0 = today();
       const events = calPairs.map((p) => {
@@ -1263,6 +1799,9 @@
         return { i, ...splitCourse(title), title, pct, marks, recs, a: marks.filter((m) => m === "A").length, l: marks.filter((m) => m === "L").length };
       });
       if (courses.length) saveStats(() => ({ att: Object.fromEntries(courses.filter((c) => c.code && isFinite(c.pct)).map((c) => [c.code, c.pct])) }));
+      const attSid = semId(), attCurrent = !(DB["fxAtt:" + me] && DB["fxAtt:" + me].sid > attSid);
+      saveSnap("att", me, attSid, readAtt(content));
+      const people = comparing() && attCurrent ? comparePeople("att") : null;
       const low = courses.filter((c) => c.pct < 80);
       const avg = courses.reduce((s, c) => s + (isFinite(c.pct) ? c.pct : 0), 0) / Math.max(1, courses.length);
       setSub(head, low.length ? `${low.length} of ${courses.length} courses are below the 80% line.` : `All ${courses.length} courses are above the 80% line.`);
@@ -1306,13 +1845,17 @@
           vbars(courses.map((c) => ({ label: c.code || c.name.slice(0, 6), value: c.pct, tone: toneOf(c.pct), title: `${c.name}: ${fmt(c.pct, 0)}%`, onclick: () => open(c.i) })), { line: 80, lineLabel: "80%" }), "fx-glow");
         head.after(chart);
       }
+      if (people) chart.before(card("Attendance with your friends", raceLegend(people), race(courses.map((c) => ({ label: c.code || c.name, title: c.name, onclick: () => open(c.i),
+        points: people.map((p) => { const s = p.me ? c : (p.courses || []).find((x) => x.code === c.code); return s && isFinite(s.pct) ? { p, v: s.pct, short: `${fmt(s.pct, 0)}%`, text: `${fmt(s.pct, 0)}%` + (s.a != null ? `, ${s.a} absent` : "") } : { p, v: NaN }; }) })), people, { ticks: [0, 20, 40, 60, 80, 100] }), "fx-glow fx-race-card"));
       const grid = h("div", { class: "fx-cards", "data-fx-own": "" });
       courses.forEach((c, k) => {
+        const vs = people ? people.filter((p) => !p.me).map((p) => ({ p, s: (p.courses || []).find((x) => x.code === c.code) })).filter((x) => x.s && isFinite(x.s.pct)) : [];
         const dots = h("span", { class: "fx-dots", "aria-label": `${c.marks.length} classes` }, c.marks.map((m) => h("i", { class: "fx-dot-" + ({ P: "p", A: "a", L: "l" }[m] || "x"), title: { P: "Present", A: "Absent", L: "Late" }[m] || m })));
         grid.append(h("button", { class: "fx-course fx-rise", type: "button", "data-i": c.i, style: { "--i": k }, onclick: () => open(c.i) },
           ring(c.pct, { size: 52, stroke: 5, tone: toneOf(c.pct), mark: 80, label: fmt(c.pct, 0), fs: 14 }),
           h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name, title: c.title }), dots,
-            h("span", { class: "fx-course-meta", text: c.a || c.l ? [c.a ? `${c.a} absent` : "", c.l ? `${c.l} late` : ""].filter(Boolean).join(", ") : "No absences" }))));
+            h("span", { class: "fx-course-meta", text: c.a || c.l ? [c.a ? `${c.a} absent` : "", c.l ? `${c.l} late` : ""].filter(Boolean).join(", ") : "No absences" }),
+            vs.length ? h("span", { class: "fx-vs" }, vs.map(({ p, s }) => h("span", { class: "fx-vs-chip", title: `${p.full}: ${fmt(s.pct, 1)}%, ${s.a} absent` }, face(p, "fx-vs-face"), h("b", { text: fmt(s.pct, 0) + "%" })))) : null)));
       });
       chart.after(grid);
       const lectures = courses.flatMap((c) => c.recs.filter((r) => /[PAL]/.test(r.m)).map((r, n) => ({ k: `${c.code || c.name}|${r.when}|${n}`, tr: r.tr, pane: c.i })));
@@ -1335,47 +1878,78 @@
       const head = pageHead("Marks");
       if (!portlet) { setSub(head, "No marks for this semester yet."); return; }
       const tabs = $$(".nav-tabs .nav-link", portlet), panes = $$(".tab-content > .tab-pane", portlet);
-      const val = (tr, cls) => { const c = $("." + cls, tr); return c ? num(txt(c)) : NaN; };
+      const sid = semId(), raw = readMarks(content) || [];
+      const isCurrent = !(DB["fxMarks:" + me] && DB["fxMarks:" + me].sid > sid);
+      saveSnap("marks", me, sid, raw);
+      const sums = summarize(raw);
       const evals = [];
+      const fmtN = (v) => (isFinite(v) ? String(Math.round(v * 100) / 100) : "–");
+      const own = (td, v, title) => { if (!td) return; if (!("fxOrig" in td.dataset)) td.dataset.fxOrig = td.textContent; td.textContent = v; td.classList.add("fx-filled"); if (title) td.title = title; };
       const courses = panes.map((pane, i) => {
-        const cats = [];
-        const code = splitCourse(txt($("h5", pane))).code || "c" + i;
+        const s = sums[i] || M.course({ cats: [] }), r = raw[i] || { cats: [] };
+        let ci = 0;
         for (const cardEl of $$(".card", pane)) {
-          const btn = $(".card-header .btn-link", cardEl);
-          const name = catName(btn);
-          let ce = 0, cp = 0, ca = 0, ro = 0, rt = 0, ra = 0, cg = 0, cn = 0, cm = 0;
-          for (const tr of $$("tr.calculationrow", cardEl)) {
-            const w = val(tr, "weightage"), o = val(tr, "ObtMarks"), t = val(tr, "GrandTotal"), a = val(tr, "AverageMarks");
-            const out = isFinite(t) && t > 0;
-            cn++;
-            // The class has marks for it and you have none: a missed evaluation, worth 0.
-            if (!isFinite(o) && isFinite(a)) { tr.classList.add("fx-missed"); cm++; }
-            if (isFinite(o) && out) { evals.push({ k: `${code}|${name}|${txt(tr.cells[0])}`, tr, btn, pane: i }); cg++; ro += o; rt += t; if (isFinite(a)) ra += a; }
-            else if (isFinite(a) && out) { rt += t; ra += a; }
-            // Held (you or the class has marks): its full weight is on the table.
-            if ((isFinite(o) || isFinite(a)) && isFinite(w) && w > 0) { cp += w; if (isFinite(o) && out) ce += (w * o) / t; if (isFinite(a) && out) ca += (w * a) / t; }
+          const rows = $$("tr.calculationrow", cardEl); if (!rows.length) continue;
+          const k = s.cats[ci], rk = r.cats[ci]; ci++;
+          if (!k) continue;
+          const btn = $(".card-header .btn-link", cardEl), name = k.name;
+          rows.forEach((tr, j) => {
+            const st = (k.items[j] || {}).state;
+            tr.classList.toggle("fx-missed", st === "missed"); tr.classList.toggle("fx-pending", st === "pending");
+            if (st === "pending" && tr.cells[2] && !tr.cells[2].title) tr.cells[2].title = "Not entered yet. Flex+ leaves it out until it is.";
+            if (st === "graded") evals.push({ k: `${s.code}|${name}|${txt(tr.cells[0])}`, tr, btn, pane: i });
+          });
+          if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum", "data-fx-own": "", text: k.weighted ? `${fmt(k.earned, 2)} / ${fmtN(k.held)}` : k.graded ? `${fmtN(k.rawO)} / ${fmtN(k.rawT)}` : `${k.graded} of ${k.n} graded` }));
+          if (k.missed && btn && !$(".fx-cat-missed", btn)) btn.append(h("span", { class: "fx-cat-missed", "data-fx-own": "", text: `${k.missed} missed` }));
+          if (k.pending && btn && !$(".fx-cat-pending", btn)) btn.append(h("span", { class: "fx-cat-pending", "data-fx-own": "", text: `${k.pending} pending` }));
+          // The portal's total row: weights it floors (4.99 -> 4) and averages it leaves blank.
+          const foot = $("[class^='totalColumn_'], tfoot tr", cardEl);
+          if (foot) {
+            const cell = (c) => $(".totalCol" + c, foot);
+            if (k.weighted) {
+              const sumW = itemsOf(rk).reduce((s2, x) => s2 + (isFinite(x.w) && x.w > 0 ? x.w : 0), 0);
+              if (cell("weightage") && !(Math.abs(num(txt(cell("weightage"))) - k.full) < 0.005)) own(cell("weightage"), fmtN(k.full), `The weights add to ${fmtN(sumW)}; Flex stores each to two decimals, so the section is out of ${fmtN(k.full)}.`);
+              if (!txt(cell("GrandTotal"))) own(cell("GrandTotal"), fmtN(k.full));
+              if (!txt(cell("ObtMarks"))) own(cell("ObtMarks"), fmtN(k.earned));
+            } else if (!txt(cell("GrandTotal"))) own(cell("GrandTotal"), fmtN(k.rawT));
+            const tip = "Worked out by Flex+: each item's figure scaled by its weight and added up. The minimum and maximum are sums of each item's, so no one student need have them.";
+            if (!txt(cell("AverageMarks"))) own(cell("AverageMarks"), fmtN(k.weighted ? k.cls : k.rawA), tip);
+            if (!txt(cell("MinMarks"))) own(cell("MinMarks"), fmtN(k.weighted ? k.min : k.rawMin), tip);
+            if (!txt(cell("MaxMarks"))) own(cell("MaxMarks"), fmtN(k.weighted ? k.max : k.rawMax), tip);
           }
-          // The portal's own total row is the authority on what you earned in this section.
-          const foot = $("tfoot [class*='totalColObtMarks']", cardEl), fo = foot ? num(txt(foot)) : NaN;
-          if (cp > 0 && isFinite(fo) && fo > 0 && fo <= cp + 0.01) ce = fo;
-          if (btn && cn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum", "data-fx-own": "", text: cp ? `${fmt(ce, 2)} / ${fmt(cp, 2)}` : `${cg} of ${cn} graded` }));
-          if (cm && btn && !$(".fx-cat-missed", btn)) btn.append(h("span", { class: "fx-cat-missed", "data-fx-own": "", text: `${cm} missed` }));
-          if (cn) cats.push({ name, ce, cp, ca, ro, rt, ra, cg, cn, cm });
         }
-        const sum = (k) => cats.reduce((s, c) => s + c[k], 0);
-        const cp = sum("cp"), useW = cp > 0;
-        const you = useW ? (100 * sum("ce")) / cp : sum("rt") ? (100 * sum("ro")) / sum("rt") : NaN;
-        const cls = useW ? (100 * sum("ca")) / cp : sum("rt") ? (100 * sum("ra")) / sum("rt") : NaN;
-        grandTotal(pane, useW ? [cp, sum("ce"), sum("ca")] : [sum("rt"), sum("ro"), sum("ra")], sum("cg"));
-        return { i, ...splitCourse(txt($("h5", pane))), cats, you, cls, useW, earned: sum("ce"), possible: cp, graded: sum("cg"), missed: sum("cm"), clsEarned: sum("ca") };
+        return Object.assign({ i, cid: r.cid, possible: s.held, clsEarned: s.clsEarned, useW: s.weighted }, s, { title: txt($("h5", pane)) });
       });
-      const sid = semId();
-      saveStats((old) => (old.marks && old.marks.sid > sid ? {} : { marks: { sid, courses: courses.map((c) => ({ code: c.code, name: c.name, you: c.you, cls: c.cls, graded: c.graded, missed: c.missed,
-        cats: c.cats.filter((x) => x.cg).map((x) => ({ name: x.name, pct: x.cp ? (100 * x.ce) / x.cp : (100 * x.ro) / x.rt })) })) } }));
+      // Grand Total card: the portal fills it only after a click and a server call. Flex+ fills it now, then asks the same
+      // endpoint (Student/GetClassAvg) for the class's true average, minimum and maximum.
+      const clsKey = "fxCls:" + sid, cls = DB[clsKey] || {};
+      const paintGrand = (c) => {
+        const pane = panes[c.i]; if (!pane) return;
+        const gt = $$(".card", pane).find((x) => /grand\s*total/i.test(txt($(".card-header", x)))); if (!gt || !c.graded) return;
+        const btn = $(".card-header .btn-link", gt), tbody = $("table tbody", gt);
+        if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum fx-cat-total", "data-fx-own": "", text: `${fmt(c.earned, 2)} / ${fmtN(c.possible)}` }));
+        if (!tbody || $$("tr", tbody).some((tr) => !tr.classList.contains("fx-calc"))) return; // the portal filled it
+        const sv = cls[c.cid];
+        const cells = [fmtN(c.possible), fmtN(c.earned), fmtN(sv ? sv.avg : c.clsEarned), fmtN(sv ? sv.min : NaN), fmtN(sv ? sv.max : NaN), fmtN(sv ? sv.std : NaN)];
+        const row = h("tr", { class: "fx-calc", "data-fx-own": "", title: sv ? `Class figures from Flex, ${ago(sv.at)}` : "Worked out by Flex+ from the graded items above" }, cells.map((t) => h("td", { class: "text-center fx-num", text: t })));
+        const old = $("tr.fx-calc", tbody); if (old) old.replaceWith(row); else tbody.append(row);
+      };
+      courses.forEach(paintGrand);
+      if (isCurrent) {
+        const due = courses.filter((c) => c.cid && c.graded && (!cls[c.cid] || Date.now() - cls[c.cid].at > 2 * 36e5));
+        const url = new URL("/Student/GetClassAvg", location.origin).href;
+        due.forEach((c, n) => setTimeout(() => {
+          fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "X-Requested-With": "XMLHttpRequest" }, body: `CourseId=${encodeURIComponent(c.cid)}&SemID=${encodeURIComponent(sid)}` })
+            .then((r) => (r.ok && /json/.test(r.headers.get("content-type") || "") ? r.json() : null)).then((d) => {
+              const x = Array.isArray(d) ? d[0] : d; if (!x || !isFinite(x.CLASS_AVG)) return;
+              const all = Object.assign({}, DB[clsKey], { [c.cid]: { at: Date.now(), avg: +x.CLASS_AVG, min: +x.CLASS_MIN, max: +x.CLASS_MAX, std: +x.CLASS_STD, tot: +x.TOT_WEIGHT } });
+              Object.assign(cls, all); dbSet({ [clsKey]: all }); paintGrand(c);
+            }).catch(() => {});
+        }, 2500 + n * 700));
+      }
       const withData = courses.filter((c) => c.graded > 0);
       const avgYou = withData.reduce((s, c) => s + c.you, 0) / Math.max(1, withData.length);
-      const ahead = withData.filter((c) => c.you >= c.cls).length;
-      setSub(head, withData.length ? `Ahead of the class average in ${ahead} of ${withData.length} courses. Graded items only.` : "Nothing graded yet.");
+      setSub(head, withData.length ? "Graded items only." : "Nothing graded yet.");
       aside(head).append(ring(avgYou, { size: 104, stroke: 9, label: fmt(avgYou, 0) + "%", sub: "of graded" }));
 
       const all = fold(portlet, "All marks", "Every assessment, course by course");
@@ -1385,36 +1959,39 @@
       // You against the class, in percentages or in marks earned so far (out of the course's 100)
       const most = Math.max(0, ...courses.filter((c) => c.useW && c.graded).map((c) => c.possible)), step = most > 50 ? 20 : most > 25 ? 10 : 5;
       const top = Math.max(step, Math.ceil(most / step) * step), ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
-      const draw = (abs) => dumbbell(courses.map((c) => ({
+      const people = comparing() && isCurrent ? comparePeople("marks") : null;
+      const draw = (abs) => people ? marksRace(courses, people, abs, open, { top, ticks }) : dumbbell(courses.map((c) => ({
         label: c.code || c.name, onclick: () => open(c.i),
         you: abs ? (c.useW ? c.earned : NaN) : c.you, cls: abs ? (c.useW ? c.clsEarned : NaN) : c.cls, graded: c.graded > 0 && (!abs || c.useW),
-        text: abs && c.useW ? `${fmt(c.earned, 1)}/${fmt(c.possible, 1)}` : null,
-        title: abs && c.useW ? `${c.name}: ${fmt(c.earned, 1)} of ${fmt(c.possible, 1)} so far, class ${fmt(c.clsEarned, 1)}` : c.name,
+        text: abs && c.useW ? `${fmt(c.earned, 1)}/${fmtN(c.possible)}` : null,
+        title: abs && c.useW ? `${c.name}: ${fmt(c.earned, 1)} of ${fmtN(c.possible)} so far, class ${fmt(c.clsEarned, 1)}` : c.name,
       })), abs ? { max: top, ticks, val: (v) => fmt(v, 1), diff: (v) => fmt(v, 1) } : {});
       const dbBox = h("div", { class: "fx-db-box" });
       const unitBtns = [["pct", "%"], ["abs", "Marks"]].map(([k, t]) => h("button", { type: "button", class: "fx-switch-item", "data-unit": k, text: t, onclick: () => setUnit(k, true) }));
       const setUnit = (k, keep) => {
         unitBtns.forEach((b) => { const on = b.dataset.unit === k; b.classList.toggle("fx-on", on); b.setAttribute("aria-pressed", String(on)); });
         dbBox.replaceChildren(draw(k === "abs"));
-        if (keep) try { chrome.storage.local.set({ marksUnit: k }); } catch {}
+        if (keep) dbSet({ marksUnit: k });
       };
-      const chart = card("You against the class", h("div", { class: "fx-card-tools" }, legend([["fx-l-ok", "You"], ["fx-l-cls", "Class average"]]),
-        h("div", { class: "fx-switch fx-switch-sm", role: "group", "aria-label": "Units" }, unitBtns)), dbBox, "fx-glow");
-      setUnit("pct");
-      try { chrome.storage.local.get({ marksUnit: "pct" }, (r) => { if (r && r.marksUnit === "abs") setUnit("abs"); }); } catch {}
+      const chart = card(people ? "You against your friends" : "You against the class", h("div", { class: "fx-card-tools" }, people ? raceLegend(people) : legend([["fx-l-ok", "You"], ["fx-l-cls", "Class average"]]),
+        h("div", { class: "fx-switch fx-switch-sm", role: "group", "aria-label": "Units" }, unitBtns)), dbBox, "fx-glow" + (people ? " fx-race-card" : ""));
+      setUnit(DB.marksUnit === "abs" ? "abs" : "pct");
       head.after(chart);
       const grid = h("div", { class: "fx-cards fx-cards-wide", "data-fx-own": "" });
       courses.forEach((c, k) => {
-        const parts = c.cats.filter((x) => x.cg).map((x) => {
-          const you = x.cp ? (100 * x.ce) / x.cp : (100 * x.ro) / x.rt, ref = x.cp ? (100 * x.ca) / x.cp : (100 * x.ra) / x.rt;
-          return { name: x.name, w: x.cp || x.rt, pct: you, tone: catTone(x.name), text: x.cp ? `${fmt(x.ce, 1)}/${fmt(x.cp, 1)}` : `${fmt(x.ro, 0)}/${fmt(x.rt, 0)}`, title: `${x.name}: you ${fmt(you, 0)}%, class ${fmt(ref, 0)}%` };
+        const parts = c.cats.filter((x) => x.graded || x.missed).map((x) => {
+          const you = x.weighted ? (x.held ? (100 * x.earned) / x.held : 0) : x.rawT ? (100 * x.rawO) / x.rawT : 0;
+          const ref = x.weighted ? (x.clsHeld ? (100 * x.cls) / x.clsHeld : NaN) : x.rawT ? (100 * x.rawA) / x.rawT : NaN;
+          return { name: x.name, w: x.weighted ? x.held || 0.01 : x.rawT, pct: you, tone: catTone(x.name), text: x.weighted ? `${fmt(x.earned, 1)}/${fmtN(x.held)}` : `${fmtN(x.rawO)}/${fmtN(x.rawT)}`, title: `${x.name}: you ${fmt(you, 0)}%` + (isFinite(ref) ? `, class ${fmt(ref, 0)}%` : "") };
         });
+        const vs = people ? people.filter((p) => !p.me).map((p) => ({ p, s: (p.courses || []).find((x) => x.code === c.code) })).filter((x) => x.s && x.s.graded) : [];
         grid.append(h("button", { class: "fx-course fx-course-marks fx-rise", type: "button", "data-i": c.i, style: { "--i": k }, onclick: () => open(c.i) },
-          h("span", { class: "fx-course-top" }, ring(c.you, { size: 48, stroke: 5, tone: c.graded ? (c.you >= c.cls ? "ok" : "mid") : "none", label: c.graded ? fmt(c.you, 0) : "–", fs: 13 }),
+          h("span", { class: "fx-course-top" }, ring(c.you, { size: 48, stroke: 5, tone: c.graded ? (people || c.you >= c.cls ? "ok" : "mid") : "none", label: c.graded ? fmt(c.you, 0) : "–", fs: 13 }),
             h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name }),
-              h("span", { class: "fx-course-meta", text: c.graded ? (c.useW ? `${fmt(c.earned, 1)} / ${fmt(c.possible, 1)}` : "") : "Nothing graded yet" }))),
+              h("span", { class: "fx-course-meta", text: c.graded ? (c.useW ? `${fmt(c.earned, 1)} / ${fmtN(c.possible)}` : "") : "Nothing graded yet" }))),
           parts.length ? segbar(parts) : null,
-          parts.length ? h("span", { class: "fx-parts" }, parts.map((p) => h("span", { class: `fx-part fx-tone-${p.tone}`, title: p.title }, h("i"), h("span", { class: "fx-part-name", text: p.name }), h("span", { class: "fx-part-val", text: p.text })))) : null));
+          parts.length ? h("span", { class: "fx-parts" }, parts.map((p) => h("span", { class: `fx-part fx-tone-${p.tone}`, title: p.title }, h("i"), h("span", { class: "fx-part-name", text: p.name }), h("span", { class: "fx-part-val", text: p.text })))) : null,
+          vs.length ? h("span", { class: "fx-vs" }, vs.map(({ p, s }) => h("span", { class: "fx-vs-chip", title: `${p.name}: ${fmt(s.you, 1)}% of ${fmtN(s.held)} graded` }, face(p, "fx-vs-face"), h("b", { text: fmt(s.you, 0) + "%" }), h("small", { "data-tone": s.you > c.you ? "low" : "good", text: (s.you > c.you ? "+" : "−") + fmt(Math.abs(s.you - c.you), 0) })))) : null));
       });
       chart.after(grid);
       trackFresh("marks", sid, evals.map((e) => e.k), (fresh, ack) => {
@@ -1433,13 +2010,15 @@
       if (!portlet) { setSub(head, meta.map((p) => `${p.k} ${p.v}`).join(" · ")); return; }
       portlet.classList.add("fx-transcript");
       const blocks = $$(".m-section__content > .row > [class*='col-']", portlet).filter((b) => $("table", b));
-      const grades = {}, credits = {};
+      const grades = {}, credits = {}, trows = [];
       const sems = blocks.map((b) => {
         const hdr = $(".row", b), term = txt($("h5, h4", b)), table = $("table", b);
         const s = {}; for (const sp of $$("span", hdr || b)) { const m = txt(sp).match(/^([A-Za-z. ]+):\s*([\d.]+)$/); if (m) s[m[1].replace(/[^a-z]/gi, "").toLowerCase()] = parseFloat(m[2]); }
         if (hdr) hdr.classList.add("fx-hidden");
         const gi = colIndex(table, /^grade$/i), ci = colIndex(table, /^code$/i), cri = colIndex(table, /^(cr|crd|credit)/i);
-        for (const tr of rowsOf(table)) { const k = ci >= 0 && tr.cells[ci] ? txt(tr.cells[ci]) : "", v = cri >= 0 && tr.cells[cri] ? num(txt(tr.cells[cri])) : NaN; if (k && isFinite(v)) credits[k] = v; }
+        const ti = colIndex(table, /^type$/i);
+        for (const tr of rowsOf(table)) { const k = ci >= 0 && tr.cells[ci] ? txt(tr.cells[ci]) : "", v = cri >= 0 && tr.cells[cri] ? num(txt(tr.cells[cri])) : NaN; if (k && isFinite(v)) credits[k] = v;
+          if (k) trows.push({ code: k, cr: isFinite(v) ? v : 0, grade: gi >= 0 && tr.cells[gi] ? txt(tr.cells[gi]) : "", type: ti >= 0 && tr.cells[ti] ? txt(tr.cells[ti]) : "", term }); }
         let n = 0;
         for (const tr of rowsOf(table)) {
           const tds = tr.cells; n++;
@@ -1459,7 +2038,9 @@
       });
       $$(".fx-transcript .fx-sem-col").forEach((c) => $(".fx-fold", c) && c.classList.add("fx-sem-col-folded"));
       const done = sems.filter((s) => !s.inProgress), last = done[done.length - 1];
-      saveStats((old) => ({ sems: done.map((x) => ({ term: x.term, sgpa: x.sgpa, cgpa: x.cgpa })), credits: Object.assign({}, old.credits, credits) }));
+      const cur = sems.find((x) => x.inProgress);
+      saveStats((old) => ({ sems: done.map((x) => ({ term: x.term, sgpa: x.sgpa, cgpa: x.cgpa })), credits: Object.assign({}, old.credits, credits), rows: trows, currentTerm: cur ? cur.term : "",
+        past: last ? { cgpa: last.cgpa, credits: last.cratt } : old.past }));
       setSub(head, last ? `${last.crernd ?? "–"} credits earned over ${done.length} semester${done.length === 1 ? "" : "s"}. ${meta.filter((p) => /roll|batch/i.test(p.k)).map((p) => `${p.k} ${p.v}`).join(" · ")}` : "No graded semester yet.");
       if (last) aside(head).append(ring((100 * last.cgpa) / 4, { size: 104, stroke: 9, label: fmt(last.cgpa, 2), sub: "CGPA" }));
       const row = h("div", { class: "fx-split", "data-fx-own": "" });
@@ -1797,6 +2378,21 @@
     window.addEventListener("load", () => setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch {} }, 300), { once: true });
   }
 
+
+  /* ---------------------------------------------------------------- Speed: open pages before the click
+     Chrome's Speculation Rules prerender a portal page while the pointer rests on its link (dock, palette, tiles), so
+     the click shows it at once. Only pages that just show data are listed; anything that changes something is left out. */
+  const SAFE = /^\/(home(\/index)?)?\/?$|^\/student\/(studentattendance|studentmarks|transcript|gradereport|tentativestudyplan|studentplorpt|challan)|^\/consolidatedfeereport/i;
+  function prerenderLinks() {
+    if (!HTMLScriptElement.supports || !HTMLScriptElement.supports("speculationrules") || $("#fx-spec")) return;
+    const urls = nav.filter((n) => n.key !== page).map((n) => { try { return new URL(n.href, location.href); } catch { return null; } })
+      .filter((u) => u && u.origin === location.origin && SAFE.test(u.pathname)).map((u) => u.pathname + u.search);
+    if (!urls.length) return;
+    const s = document.createElement("script");
+    s.type = "speculationrules"; s.id = "fx-spec";
+    s.textContent = JSON.stringify({ prerender: [{ source: "list", urls, eagerness: "moderate" }], prefetch: [{ source: "list", urls: urls.slice(0, 3), eagerness: "conservative" }] });
+    document.head.append(s);
+  }
 
   /* ---------------------------------------------------------------- CGPA chart */
   function chart(sems, width) {
