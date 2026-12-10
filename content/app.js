@@ -3,7 +3,7 @@
    - Never removes or rewrites portal elements that have behavior (forms, tabs, buttons, modals). It hides, moves, or decorates.
    - Reads every value from the page structure, so it works for every student.
    - Portal text is only ever inserted with textContent, never as HTML.
-   - Makes no network requests and stores nothing but the user's settings.
+   - Talks only to the Flex portal itself (Marks and Attendance, to spot new items) and stores data only on this device.
    - If anything throws, it removes itself and the original portal shows. */
 (() => {
   "use strict";
@@ -110,7 +110,7 @@
 
   /* ---------------------------------------------------------------- Settings */
   // collapsed: sidebar groups folded away (rarely used pages). The group of the open page always shows.
-  let settings = { enabled: true, theme: "dark", dock: null };
+  let settings = { enabled: true, theme: "dark", dock: null, bgCheck: true };
   const mql = matchMedia("(prefers-color-scheme: light)");
   const applyTheme = () => { root.dataset.fxTheme = settings.theme === "system" ? (mql.matches ? "light" : "dark") : settings.theme; };
   const save = (patch) => { Object.assign(settings, patch); try { chrome.storage.local.set(patch); } catch {} };
@@ -135,6 +135,7 @@
     chrome.storage.onChanged.addListener((ch) => {
       if (ch.enabled) { location.reload(); return; }
       if (ch.theme) { settings.theme = ch.theme.newValue; applyTheme(); syncPaletteLabels(); }
+      if (ch.bgCheck) settings.bgCheck = ch.bgCheck.newValue;
       if (ch.dock && JSON.stringify(ch.dock.newValue) !== JSON.stringify(settings.dock)) { settings.dock = ch.dock.newValue; buildDock(dockUser); }
     });
     mql.addEventListener("change", () => settings.theme === "system" && applyTheme());
@@ -177,6 +178,7 @@
     const user = readUser();
     buildDock(user);
     loadFresh(() => paintDockFire());
+    setTimeout(bgCheck, 2500);
     buildPalette(user);
     document.title = (route ? route[2] : txt($(".m-header-head h5")) || "Flex") + " · Flex+";
 
@@ -811,14 +813,45 @@
   /* ---------------------------------------------------------------- Grade summary kept on this device for the Home card */
   // Holds numbers only (GPAs, course codes, percentages, credits). Never leaves chrome.storage.local.
   // What is new since you last looked. Only pages you open are read (no requests), so "new" means new since that page last loaded.
-  const FLAME = "M12 2.6c.7 3.3-1.8 5-1.8 7.7 0 1.3.7 2.3 1.8 2.6-.3-1.8.8-3.1 2-4.1 1.7 1.8 3.1 3.8 3.1 6.3A5.1 5.1 0 0 1 12 20.2a5.1 5.1 0 0 1-5.1-5.2c0-3.4 2.6-5.3 3.7-8.5.5-1.3.9-2.6 1.4-3.9z";
-  function flame(cls = "") {
-    const svg = svgEl("svg", { class: "fx-flame " + cls, viewBox: "0 0 24 24", "aria-hidden": "true" });
-    const inner = svgEl("g", { transform: "translate(12 20.2) scale(.58) translate(-12 -20.2)" });
-    inner.append(svgEl("path", { class: "fx-flame-in", d: FLAME }));
-    svg.append(svgEl("path", { class: "fx-flame-out", d: FLAME }), inner);
-    return svg;
+  // Pixel fire: a small heat grid that rises and cools each frame (the classic demo-scene fire), drawn crisp on a canvas.
+  const FIRE_PAL = [null, "3b0b03", "5e1405", "7d1c06", "9d2707", "bd3509", "da470d", "ef5c13", "fa751d", "ff912f", "ffad4f", "ffca86", "ffe2bb"].map((c) => c && [0, 2, 4].map((j) => parseInt(c.slice(j, j + 2), 16)));
+  const FIRE_MAX = FIRE_PAL.length - 1, fires = new Set();
+  let fireRaf = 0, fireT = 0;
+  function stepFire(f) {
+    const { W, H, buf, src } = f, R = Math.random;
+    for (let x = 0; x < W; x++) buf[(H - 1) * W + x] = Math.round(FIRE_MAX * src[x] * (0.7 + R() * 0.3));
+    for (let y = 0; y < H - 1; y++) for (let x = 0; x < W; x++) {
+      const r = R(), cool = r < 0.2 ? 0 : r < 0.72 ? 1 : 2, q = R(), nx = Math.min(W - 1, Math.max(0, x + (q < 0.28 ? -1 : q > 0.82 ? 1 : 0)));
+      buf[y * W + nx] = Math.max(0, buf[(y + 1) * W + x] - cool);
+    }
+    if (R() < f.sparks) { const x = Math.floor(W * (0.2 + R() * 0.6)), y = Math.floor(H * (0.15 + R() * 0.45)); buf[y * W + x] = 7 + Math.floor(R() * 3); }
   }
+  function drawFire(f) {
+    const d = f.img.data;
+    for (let i = 0; i < f.buf.length; i++) { const v = f.buf[i], c = FIRE_PAL[v], o = i * 4; if (!c) { d[o + 3] = 0; continue; } d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = v < 3 ? 150 : 255; }
+    f.ctx.putImageData(f.img, 0, 0);
+  }
+  function runFires() {
+    if (fireRaf || calm()) return;
+    const tick = (t) => {
+      fireRaf = requestAnimationFrame(tick);
+      if (t - fireT < 75) return; fireT = t;
+      for (const f of fires) { if (!f.c.isConnected && f.born < t - 2000) { fires.delete(f); continue; } stepFire(f); drawFire(f); }
+      if (!fires.size) { cancelAnimationFrame(fireRaf); fireRaf = 0; }
+    };
+    fireRaf = requestAnimationFrame(tick);
+  }
+  // W x H cells; spread: how much of the width the base burns (1 = all of it, peaked in the middle)
+  function pixelFire(cls, W = 7, H = 11, spread = 0.6, sparks = 0.12) {
+    const c = h("canvas", { class: "fx-px-fire " + cls, width: W, height: H, "aria-hidden": "true", "data-fx-own": "" });
+    const src = Float32Array.from({ length: W }, (_, x) => { const d = Math.abs(x - (W - 1) / 2) / (((W - 1) / 2) * spread + 0.5); return Math.max(0, 1 - d * d); });
+    const f = { c, ctx: c.getContext("2d"), W, H, buf: new Uint8Array(W * H), src, sparks, born: performance.now() };
+    f.img = f.ctx.createImageData(W, H);
+    for (let i = 0; i < H * 2; i++) stepFire(f);
+    drawFire(f); fires.add(f); runFires();
+    return c;
+  }
+  const flame = (cls = "") => pixelFire("fx-flame " + cls);
   let freshCache = {};
   const FRESH_MS = 3 * 864e5;
   function loadFresh(cb) { try { chrome.storage.local.get({ fresh: {} }, (r) => { freshCache = (r && r.fresh) || {}; cb(freshCache); }); } catch { cb({}); } }
@@ -838,6 +871,50 @@
     });
   }
   const FRESH_PAGE = { marks: "marks", att: "attendance" };
+  const catName = (btn) => txt(btn).replace(/\s*[\d.]+\s*\/\s*[\d.]+$|\s*\d+ of \d+ graded$/, "");
+  function marksKeys(root) {
+    const portlet = $$(".m-portlet", root).find((p) => $(".tab-content", p)); if (!portlet) return null;
+    const num1 = (tr, cls) => { const c = $("." + cls, tr); return c ? num(txt(c)) : NaN; };
+    return $$(".tab-content > .tab-pane", portlet).flatMap((pane, i) => {
+      const code = splitCourse(txt($("h5", pane))).code || "c" + i;
+      return $$(".card", pane).flatMap((cardEl) => {
+        const name = catName($(".card-header .btn-link", cardEl));
+        return $$("tr.calculationrow", cardEl).filter((tr) => { const o = num1(tr, "ObtMarks"), t = num1(tr, "GrandTotal"); return isFinite(o) && isFinite(t) && t > 0; }).map((tr) => `${code}|${name}|${txt(tr.cells[0])}`);
+      });
+    });
+  }
+  function attKeys(root) {
+    const portlet = $(".m-portlet--tabs", root) || $$(".m-portlet", root).find((p) => $(".tab-content", p)); if (!portlet) return null;
+    return $$(".tab-content > .tab-pane", portlet).flatMap((pane) => {
+      const c = splitCourse(txt($$("h5", pane).find((e) => !e.closest(".progress")))), table = $("table", pane); if (!table) return [];
+      const di = colIndex(table, /date/i);
+      return rowsOf(table).filter((tr) => /[PAL]/.test(txt(tr.lastElementChild).toUpperCase().slice(0, 1)))
+        .map((tr, n) => `${c.code || c.name}|${di >= 0 && tr.cells[di] ? txt(tr.cells[di]) : txt(tr.cells[0])}|${n}`);
+    });
+  }
+  const BG_MS = 15 * 6e4;
+  function bgCheck() {
+    if (settings.bgCheck === false || page === "marks" || page === "attendance") return;
+    try {
+      chrome.storage.local.get({ bgAt: 0, fresh: {} }, (r) => {
+        if (Date.now() - ((r && r.bgAt) || 0) < BG_MS) return;
+        chrome.storage.local.set({ bgAt: Date.now() });
+        const fr = (r && r.fresh) || {};
+        [["marks", "marks", marksKeys], ["att", "attendance", attKeys]].forEach(([area, key, read], n) => {
+          const sid = fr[area] && fr[area].sid, link = nav.find((x) => x.key === key);
+          if (!sid || !link) return; // the first visit to the page sets what counts as seen
+          const u = new URL(link.href, location.href); u.searchParams.set("semid", sid);
+          if (u.origin !== location.origin) return;
+          setTimeout(() => fetch(u.href, { credentials: "same-origin" }).then((res) => (res.ok && !res.redirected ? res.text() : ""))
+            .then((html) => {
+              if (!html) return;
+              const keys = read(new DOMParser().parseFromString(html, "text/html"));
+              if (keys && keys.length) trackFresh(area, sid, keys, () => {});
+            }).catch(() => {}), n * 1500);
+        });
+      });
+    } catch {}
+  }
   // hot: [{tr, pane, btn?}] new rows; det: the fold whose switcher lists the courses; grid: the course cards; codes[i]: course i's key prefix
   function burn(hot, det, grid, codes, ack) {
     if (!hot.length) return;
@@ -859,9 +936,9 @@
     const dock = $("#fx-dock"); if (!dock) return;
     for (const [area, key] of Object.entries(FRESH_PAGE)) {
       const item = $(`.fx-dock-item[data-key="${key}"]`, dock); if (!item) continue;
-      const on = freshKeys(area).length > 0, tile = $(".fx-dock-tile", item), had = $(".fx-flame", tile);
+      const on = freshKeys(area).length > 0, face = $(".fx-dock-face", item), had = face && $(".fx-dock-fire", face);
       item.classList.toggle("fx-fire", on);
-      if (on && !had) tile.append(flame("fx-dock-flame")); else if (!on && had) had.remove();
+      if (on && face && !had) face.prepend(pixelFire("fx-dock-fire", 14, 14, 1, 0.3)); else if (!on && had) had.remove();
     }
   }
 
@@ -1265,18 +1342,22 @@
         const code = splitCourse(txt($("h5", pane))).code || "c" + i;
         for (const cardEl of $$(".card", pane)) {
           const btn = $(".card-header .btn-link", cardEl);
-          const name = txt(btn).replace(/\s*[\d.]+\s*\/\s*[\d.]+$|\s*\d+ of \d+ graded$/, "");
+          const name = catName(btn);
           let ce = 0, cp = 0, ca = 0, ro = 0, rt = 0, ra = 0, cg = 0, cn = 0, cm = 0;
           for (const tr of $$("tr.calculationrow", cardEl)) {
             const w = val(tr, "weightage"), o = val(tr, "ObtMarks"), t = val(tr, "GrandTotal"), a = val(tr, "AverageMarks");
+            const out = isFinite(t) && t > 0;
             cn++;
-            // The class has marks for it and you have none: a missed evaluation.
-            if (!isFinite(o) && isFinite(t) && t > 0 && isFinite(a)) { tr.classList.add("fx-missed"); cm++; }
-            if (!isFinite(o) || !isFinite(t) || t <= 0) continue;
-            evals.push({ k: `${code}|${name}|${txt(tr.cells[0])}`, tr, btn, pane: i });
-            cg++; ro += o; rt += t; if (isFinite(a)) ra += a;
-            if (isFinite(w) && w > 0) { ce += (w * o) / t; cp += w; if (isFinite(a)) ca += (w * a) / t; }
+            // The class has marks for it and you have none: a missed evaluation, worth 0.
+            if (!isFinite(o) && isFinite(a)) { tr.classList.add("fx-missed"); cm++; }
+            if (isFinite(o) && out) { evals.push({ k: `${code}|${name}|${txt(tr.cells[0])}`, tr, btn, pane: i }); cg++; ro += o; rt += t; if (isFinite(a)) ra += a; }
+            else if (isFinite(a) && out) { rt += t; ra += a; }
+            // Held (you or the class has marks): its full weight is on the table.
+            if ((isFinite(o) || isFinite(a)) && isFinite(w) && w > 0) { cp += w; if (isFinite(o) && out) ce += (w * o) / t; if (isFinite(a) && out) ca += (w * a) / t; }
           }
+          // The portal's own total row is the authority on what you earned in this section.
+          const foot = $("tfoot [class*='totalColObtMarks']", cardEl), fo = foot ? num(txt(foot)) : NaN;
+          if (cp > 0 && isFinite(fo) && fo > 0 && fo <= cp + 0.01) ce = fo;
           if (btn && cn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum", "data-fx-own": "", text: cp ? `${fmt(ce, 2)} / ${fmt(cp, 2)}` : `${cg} of ${cn} graded` }));
           if (cm && btn && !$(".fx-cat-missed", btn)) btn.append(h("span", { class: "fx-cat-missed", "data-fx-own": "", text: `${cm} missed` }));
           if (cn) cats.push({ name, ce, cp, ca, ro, rt, ra, cg, cn, cm });

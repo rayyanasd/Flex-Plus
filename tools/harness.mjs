@@ -169,6 +169,18 @@ if (plan === "fresh") {
   await ev(`(() => { const b = document.querySelector('summary .fx-switch-item.fx-fire') || document.querySelector('summary .fx-switch-item'); b.click(); setTimeout(() => (document.querySelector('.tab-pane.active tr.fx-new') || document.querySelector('details.fx-fold')).scrollIntoView({ block: 'center' }), 300); return 1; })()`);
   await sleep(900); await shot("f-att-open");
 }
+// FX "bg": forget a few graded items, then sit on Transcript; the background check should light the dock.
+if (plan === "bg") {
+  await vp(1440, 900);
+  await editStore(`(st) => { const f = st.fresh || {}; const drop = (a, re, n) => { if (!a) return; const hit = a.seen.filter((k) => re.test(k)).slice(-n); a.seen = a.seen.filter((k) => !hit.includes(k)); }; drop(f.marks, /^MT1004\|/, 1); drop(f.att, /^CS1005\|/, 1); return { fresh: f, bgAt: 0 }; }`);
+  await go(BASE + PAGES.transcript, 7000);
+  log.push("bg: " + await ev(`[...document.querySelectorAll('#fx-dock .fx-fire')].map((x) => x.dataset.key).join(',') + ' canvases ' + document.querySelectorAll('#fx-dock canvas.fx-dock-fire').length`));
+  const dock = JSON.parse(await ev(`JSON.stringify(document.getElementById('fx-dock').getBoundingClientRect())`));
+  for (let i = 0; i < 16; i++) { await clip(`bg-dock-${String(i).padStart(2, "0")}`, dock.x - 20, dock.y - 30, dock.width + 40, dock.height + 50); await sleep(80); }
+  await go(BASE + PAGES.marks, 2600);
+  log.push("marks totals: " + await ev(`[...document.querySelectorAll('.fx-course-meta')].map((x) => x.textContent).join(' | ')`));
+  await shot("bg-marks", true);
+}
 if (plan === "probe") {
   // FX_ONLY=<page> FX_PROBE=<js> [FX_W=390 FX_H=844]: run the expression, log its value, then take a full screenshot.
   const w = +(process.env.FX_W || 1440), hgt = +(process.env.FX_H || 900);

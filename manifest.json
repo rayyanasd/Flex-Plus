@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Flex+",
   "short_name": "Flex+",
-  "version": "1.9.1",
-  "description": "A calmer, faster Flex student portal. Runs only on flexstudent.nu.edu.pk, keeps everything on your device, and never makes a network request.",
+  "version": "1.10.0",
+  "description": "A calmer, faster Flex student portal. Runs only on flexstudent.nu.edu.pk, keeps everything on your device, and talks to nothing but the portal.",
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",

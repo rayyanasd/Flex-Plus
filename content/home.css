@@ -201,21 +201,14 @@ html.fx .fx-card-tools { display: flex; align-items: center; gap: 14px; }
 html.fx .fx-switch-sm { margin-left: 0; padding: 2px; border-radius: 10px; }
 html.fx .fx-switch-sm .fx-switch-item { height: 24px; padding: 0 10px; border-radius: 8px; font-family: var(--font-body); }
 
-/* ---------------------------------------------------------------- New since last visit: a small fire */
-html.fx .fx-flame { width: 14px; height: 14px; flex: none; overflow: visible; vertical-align: -2px; filter: drop-shadow(0 0 3px rgba(255, 110, 30, .75)); }
-html.fx .fx-flame path { transform-box: fill-box; transform-origin: 50% 100%; }
-html.fx .fx-flame-out { fill: #ff5f1a; animation: fx-flicker 1.2s ease-in-out infinite alternate; }
-html.fx .fx-flame-in { fill: #ffd24a; animation: fx-flicker .8s ease-in-out infinite alternate-reverse; }
-@keyframes fx-flicker {
-  0% { transform: scale(1, 1) skewX(0deg); }
-  35% { transform: scale(.93, 1.08) skewX(-4deg); }
-  70% { transform: scale(1.04, .94) skewX(3deg); }
-  100% { transform: scale(.97, 1.05) skewX(-2deg); }
-}
-@keyframes fx-ember { 0%, 100% { box-shadow: 0 0 0 1px rgba(255, 120, 40, .55), 0 0 16px -2px rgba(255, 100, 20, .55); } 50% { box-shadow: 0 0 0 1px rgba(255, 150, 60, .8), 0 0 24px 0 rgba(255, 110, 30, .7); } }
-/* Dock: the tile glows and a flame sits on its corner */
-html.fx .fx-dock-item.fx-fire .fx-dock-face { animation: fx-ember 1.8s ease-in-out infinite; }
-html.fx .fx-dock-flame { position: absolute; z-index: 2; top: -13px; right: -9px; width: 26px; height: 26px; filter: drop-shadow(0 0 5px rgba(255, 110, 30, .85)); }
+/* ---------------------------------------------------------------- New since last visit: pixel fire */
+html.fx .fx-px-fire { image-rendering: pixelated; image-rendering: crisp-edges; pointer-events: none; }
+html.fx .fx-flame { display: inline-block; flex: none; width: 9px; height: 14px; vertical-align: -2px; filter: drop-shadow(0 0 3px rgba(255, 110, 30, .55)); }
+/* Dock: the fire burns inside the button, behind the icon */
+html.fx .fx-dock-fire { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 0; }
+html.fx .fx-dock-face > svg, html.fx .fx-dock-face > img { position: relative; z-index: 1; }
+html.fx .fx-dock-item.fx-fire .fx-dock-face { box-shadow: inset 0 0 0 1px rgba(255, 120, 40, .45), var(--dock-tile-shadow); }
+html.fx .fx-dock-item.fx-fire .fx-dock-face > svg { color: #fff; filter: drop-shadow(0 1px 1.5px rgba(60, 10, 0, .7)); }
 /* Rows, sections, switcher items and course cards */
 html.fx tr.fx-new > td { background: rgba(255, 110, 30, .12) !important; }
 html.fx tr.fx-new > td:first-child { box-shadow: inset 3px 0 0 #ff6a1f; }
@@ -224,11 +217,10 @@ html.fx .fx-cat-new {
   flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; margin-left: 10px; border-radius: 7px;
   font-size: 11.5px; font-weight: 500; color: #9a3a06; background: #ffe6d2;
 }
-html.fx .fx-switch-item.fx-fire { display: inline-flex; align-items: center; gap: 5px; color: var(--home-ink); }
-html.fx .fx-switch-item .fx-flame { width: 12px; height: 12px; }
-html.fx .fx-course.fx-fire { animation: fx-ember 1.8s ease-in-out infinite; }
-html.fx .fx-course-code .fx-flame { width: 12px; height: 12px; margin-left: 6px; }
-html.fx .fx-todo-flame { width: 16px; height: 16px; margin: 0 -3px; }
+html.fx .fx-switch-item.fx-fire { display: inline-flex; align-items: center; gap: 6px; color: var(--home-ink); }
+html.fx .fx-course.fx-fire { box-shadow: 0 0 0 1px rgba(255, 120, 40, .6), 0 0 18px -6px rgba(255, 100, 20, .6) !important; }
+html.fx .fx-course-code .fx-flame { margin-left: 6px; }
+html.fx .fx-todo-flame { width: 10px; height: 16px; margin: 0 0 0 0; }
 html.fx .fx-todo-new .fx-todo-text { font-weight: 500; }
 
 /* ---------------------------------------------------------------- Lecture log */
@@ -300,7 +292,7 @@ html.fx tr.fx-missed > td.ObtMarks { color: var(--tone-low) !important; font-wei
   html.fx .fx-switch { margin-left: 0; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-panel, html.fx .fx-banner-aside, html.fx .fx-flame path, html.fx .fx-dock-item.fx-fire .fx-dock-face, html.fx .fx-course.fx-fire { animation: none; }
+  html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-panel, html.fx .fx-banner-aside, html.fx .fx-course.fx-fire { animation: none; }
 }
 
 /* ---------------------------------------------------------------- Light: tones stay vivid on marks and bars; text uses the deeper ink so it stays readable */
