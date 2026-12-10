@@ -15,34 +15,37 @@
   const fin = (v) => typeof v === "number" && isFinite(v);
   const round2 = (v) => Math.round(v * 100) / 100;
 
-  // Start of each passing grade for a rounded MCA. Grades the policy drops (squeezed out by a clamp) are left out.
-  function relativeTable(mcaIn) {
-    const mca = Math.round(mcaIn);
-    const g0 = mca < 50 ? "C+" : mca < 65 ? "B-" : "B";
-    const i0 = ORDER.indexOf(g0), s = {};
-    ORDER.slice(0, 10).forEach((g, i) => { s[g] = mca - 2 + 5 * (i - i0); });
-    s.A = Math.max(65, Math.min(90, s.A));       // 90% guarantees an A; an A below 65% needs the HOD
-    s["A+"] = s.A + 5;
-    if (s.D > 50) s.D = 50;                       // 50% guarantees a pass
-    for (const g of ORDER) if (s[g] < 30) s[g] = 30; // passing below 30% needs the HOD
+  /* Start of each passing grade for a rounded MCA. Grades the policy drops (squeezed out by a clamp) are left out.
+     o (all optional, for "what if" in the GPA tab): width (points per grade, policy 5), centre (grade at the MCA,
+     policy C+/B-/B by MCA), limits (false drops the 30/50/65/90 clamps), round (false grades the unrounded percentage). */
+  function relativeTable(mcaIn, o = {}) {
+    const mca = o.round === false ? mcaIn : Math.round(mcaIn);
+    const w = fin(o.width) && o.width >= 1 ? o.width : 5, lim = o.limits !== false;
+    const g0 = ORDER.includes(o.centre) ? o.centre : mca < 50 ? "C+" : mca < 65 ? "B-" : "B";
+    const i0 = ORDER.indexOf(g0), s = {}, lo = mca - Math.floor(w / 2);
+    ORDER.slice(0, 10).forEach((g, i) => { s[g] = lo + w * (i - i0); });
+    if (lim) s.A = Math.max(65, Math.min(90, s.A)); // 90% guarantees an A; an A below 65% needs the HOD
+    s["A+"] = s.A + w;
+    if (lim && s.D > 50) s.D = 50;                    // 50% guarantees a pass
+    if (lim) for (const g of ORDER) if (s[g] < 30) s[g] = 30; // passing below 30% needs the HOD
     // A grade whose start is not below the next grade up has been squeezed out.
     const out = {}; let ceiling = Infinity;
     for (const g of ORDER.slice().reverse()) { if (s[g] < ceiling) { out[g] = s[g]; ceiling = s[g]; } }
     return out;
   }
   const absoluteTable = () => Object.assign({}, ABSOLUTE);
-  function gradeFrom(table, pct) {
+  function gradeFrom(table, pct, o = {}) {
     if (!fin(pct)) return null;
-    const p = Math.round(pct);
+    const p = o.round === false ? pct : Math.round(pct);
     let best = "F", at = -Infinity;
     for (const [g, start] of Object.entries(table)) if (p >= start && start > at) { best = g; at = start; }
     return best;
   }
-  const tableFor = (scheme, mca) => (scheme === "relative" && fin(mca) ? relativeTable(mca) : absoluteTable());
-  const grade = (pct, scheme, mca) => gradeFrom(tableFor(scheme, mca), pct);
+  const tableFor = (scheme, mca, o) => (scheme === "relative" && fin(mca) ? relativeTable(mca, o) : absoluteTable());
+  const grade = (pct, scheme, mca, o) => gradeFrom(tableFor(scheme, mca, o), pct, o);
   // The next grade up and the rounded percentage it starts at.
-  function nextGrade(pct, scheme, mca) {
-    const t = tableFor(scheme, mca), p = Math.round(pct);
+  function nextGrade(pct, scheme, mca, o) {
+    const t = tableFor(scheme, mca, o), p = Math.round(pct);
     const above = Object.entries(t).filter(([, s]) => s > p).sort((a, b) => a[1] - b[1]);
     return above.length ? { grade: above[0][0], at: above[0][1] } : null;
   }
@@ -119,7 +122,7 @@
   function project(courses, past) {
     let q = 0, cr = 0;
     const list = courses.map((c) => {
-      const g = c.grade || grade(c.pct, c.scheme, c.mca), pts = g ? POINTS[g] : NaN;
+      const g = c.grade || grade(c.pct, c.scheme, c.mca, c.opts), pts = g ? POINTS[g] : NaN;
       if (c.include !== false && g && fin(pts) && c.cr > 0) { q += pts * c.cr; cr += c.cr; }
       return Object.assign({}, c, { grade: g, points: pts });
     });
