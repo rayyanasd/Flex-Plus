@@ -167,8 +167,15 @@ html.fx .fx-field input, html.fx .fx-field select, html.fx .fx-gpa-cell input {
 }
 html.fx .fx-field input:focus, html.fx .fx-field select:focus, html.fx .fx-gpa-cell input:focus { border-color: var(--border-hover, var(--border-strong)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 22%, transparent); }
 html.fx .fx-field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-html.fx .fx-sheet-solo .fx-sheet-panel { grid-template-columns: auto; justify-items: center; gap: 22px; padding: 32px 32px 24px; }
-html.fx .fx-sheet-solo .fx-sheet-actions { margin-top: 0; }
+html.fx .fx-sheet.fx-sheet-solo { align-items: center; padding: 16px; pointer-events: none; }
+html.fx .fx-sheet-solo .fx-sheet-scrim { pointer-events: auto; }
+html.fx .fx-sheet-solo .fx-sheet-panel { display: block; width: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; max-height: none; }
+html.fx .fx-sheet-solo .fx-sheet-card { pointer-events: auto; filter: drop-shadow(0 30px 60px rgba(0, 0, 0, .45)); }
+html.fx .fx-sheet-solo .fx-sheet-card .fx-id-scene { --w: 300px !important; --k: 1 !important; }
+/* Update available: a small dot on the Settings tile, and a row at the top of Settings */
+html.fx .fx-dock-badge { pointer-events: none; position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--success, #3fb950); box-shadow: 0 0 0 2px var(--dock-bg, #111); }
+html.fx .fx-update-row { height: auto; min-height: 38px; padding: 6px 10px 6px 7px; white-space: normal; color: var(--success) !important; text-decoration: none; }
+html.fx .fx-update-row small { color: var(--dock-menu-ink); opacity: .6; }
 html.fx .fx-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 html.fx .fx-sheet-actions .fx-pill { height: 38px; padding: 0 16px; font-size: 13.5px; border-radius: 12px; }
 @media (max-width: 760px) {

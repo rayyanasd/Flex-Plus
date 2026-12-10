@@ -70,6 +70,8 @@ listeners.push(async (msg) => {
       if (r) return send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: r.type }], body: r.body.toString("base64") }, session);
       return send("Fetch.fulfillRequest", { requestId, responseCode: 404, responseHeaders: [], body: "" }, session);
     }
+    if (process.env.FX_UPDATE && /^https:\/\/raw\.githubusercontent\.com\/.+\/manifest\.json$/.test(request.url))
+      return send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }, { name: "Access-Control-Allow-Origin", value: "*" }], body: Buffer.from(JSON.stringify({ version: process.env.FX_UPDATE })).toString("base64") }, session);
     blocked.add(new URL(request.url).host);
     return send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, session);
   }
@@ -226,6 +228,25 @@ if (plan === "v111") {
   await go(BASE + PAGES.marks + "#gpa", 2600); await shot("v-gpa-light", true);
   await go(BASE + PAGES.marks, 2600); await shot("v-compare-light");
   await setStore({ theme: "dark" });
+}
+// FX "v112": update alert in Settings (FX_UPDATE=<version> mocks GitHub), profile with no accounts, add-account note, bare card.
+if (plan === "v112") {
+  await vp(1440, 900);
+  await go(BASE + PAGES.home, 2600); await go(BASE + PAGES.home, 2600);
+  await clip("u-dock", 480, 800, 480, 100);
+  await ev(`document.querySelector('#fx-dock [data-key=settings]').click()`); await sleep(900); await shot("u-settings");
+  await ev(`document.body.click()`); await sleep(300);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(900); await shot("u-profile");
+  await ev(`[...document.querySelectorAll('.fx-bubble-profile .fx-menu-row')].find(b => /Add an account/.test(b.textContent)).click()`); await sleep(900); await shot("u-add");
+  await go(BASE + PAGES.home, 2400);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(700);
+  await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(1200); await shot("u-card");
+  await ev(`document.elementFromPoint(60, 60).click()`); await sleep(600);
+  log.push("card closed by tapping outside: " + await ev(`!document.querySelector('.fx-sheet')`));
+  await vp(390, 844, true);
+  await go(BASE + PAGES.home, 2400);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(700);
+  await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(1200); await shot("u-card-mobile");
 }
 // FX "perf": how long Flex+ takes per page (its own work, and from navigation start to the page showing), 3 loads each.
 if (plan === "perf") {

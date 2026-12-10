@@ -38,12 +38,13 @@ After updating the files, press the reload icon on Flex+ in `chrome://extensions
 ## Privacy
 
 - Runs only on `https://flexstudent.nu.edu.pk/*`. Only permission: `storage`.
-- Talks to nothing but the portal. Fonts and images are embedded in the stylesheet, and no extension files are exposed to the page.
+- Talks to nothing but the portal, apart from the update check below. Fonts and images are embedded in the stylesheet, and no extension files are exposed to the page.
 - Check for new marks (on by default, switch in the popup): at most every 15 minutes, while you're on another portal page, Flex+ reloads your Marks and Attendance pages from flexstudent.nu.edu.pk with your existing session, reads them on this device and lights the dock if something is new. Nothing goes anywhere else.
 - Stores your settings (on/off, theme, dock) and, for the Home card, a small grade summary on this device only: SGPA and CGPA per semester, credits, assessment percentages and attendance percentages. It fills in as you open Transcript, Marks and Attendance. Nothing is sent anywhere.
 - Compare accounts: when a friend signs in to add their account, Flex+ reads their Marks and Attendance once and keeps a snapshot (name, photo, roll number, marks, attendance) on this device. Flex allows one session at a time, so comparisons use the latest snapshot and say how old it is. Remove an account in Profile to delete its data.
 - The student card reads your Home page (once, if you haven't opened it on this device). The CNIC, phone number and email on the Home page are never read into storage.
 - On Marks, Flex+ asks the portal for the class average of current-semester courses (the same request as the Grand Total button), at most every 2 hours.
+- Update alerts (on by default, switch in Settings): at most every 6 hours Flex+ reads the version number in this repository's `manifest.json` on raw.githubusercontent.com, with no cookies or referrer. When a newer version is out, the Settings tile gets a green dot and Settings offers the download. This is the only request that doesn't go to the portal.
 - Hovering a portal link lets Chrome prerender read-only pages (Home, Marks, Attendance, Transcript and similar), so they open instantly. Pages with forms are never prerendered.
 - Portal text is inserted with `textContent` only.
 
@@ -54,6 +55,6 @@ The extension hides and restyles the old layout but leaves every portal form, ta
 ## Development
 
 - `tools/build_assets.py` regenerates `content/assets.css` (embedded fonts, including Barlow Condensed under the SIL Open Font License, and gradient images from `C:\Graphic Background`).
-- `tools/harness.mjs <outDir> [all|desktop|interact|light|mobile|toggle|probe|v111|perf]` loads the extension in headless Chrome and serves the portal from pages saved in `C:\Flex+\html`, blocking every other host. `FX_PHOTO=<jpg>` serves a stand-in profile photo, `FX_SAVED=<dir>` points at the saved pages on other machines, `FX_CLSAVG=1` mocks the class average request and `FX_NOSANDBOX=1` runs Chrome without its sandbox (containers). Plans `v111` (profile, card, GPA, comparison) and `perf` (Flex+ time per page) cover the newer features.
+- `tools/harness.mjs <outDir> [all|desktop|interact|light|mobile|toggle|probe|v111|v112|perf]` loads the extension in headless Chrome and serves the portal from pages saved in `C:\Flex+\html`, blocking every other host. `FX_PHOTO=<jpg>` serves a stand-in profile photo, `FX_SAVED=<dir>` points at the saved pages on other machines, `FX_CLSAVG=1` mocks the class average request and `FX_NOSANDBOX=1` runs Chrome without its sandbox (containers), and `FX_UPDATE=<version>` mocks the GitHub version check. Plans `v111` (profile, card, GPA, comparison) and `perf` (Flex+ time per page) and `v112` (update alert, profile, bare card) cover the newer features.
 - `content/model.js` holds the grading model (scales, totals, projections) with no DOM access; `tools/card_assets.py` cuts the seal and logotype for the student card into `content/card-assets.css`.
 - `tools/icons.mjs` renders the icons and `icons/logo.svg` from one shape: an F whose middle arm runs through the stem as a plus, off-white on a graphite tile. 16 and 32 px use a pixel-snapped cut. Set `CHROME=<path>` if Chrome is not in the default place.

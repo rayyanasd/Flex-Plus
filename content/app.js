@@ -48,6 +48,7 @@
     eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6A17 17 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
     power: '<path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.8 0"/>',
+    download: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
     arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
@@ -201,6 +202,7 @@
     watch();
     if (location.hash === "#gpa") openGpa(false);
     prerenderLinks();
+    later(() => checkUpdate());
     setTimeout(() => addingCheck(user), 400);
   }
 
@@ -249,6 +251,7 @@
           ? h("img", { class: "fx-dock-photo", src: dockUser.photo, alt: "", draggable: "false", onerror: (e) => e.target.replaceWith(icon(it.icon)) })
           : icon(it.icon))),
         it.active ? h("span", { class: "fx-dock-dot", "aria-hidden": "true" }) : null,
+        it.key === "settings" && newVersion() ? h("span", { class: "fx-dock-badge", title: "Update available" }) : null,
         h("span", { class: "fx-dock-label", "aria-hidden": "true", text: it.label }));
       if (it.active) btn.setAttribute("aria-current", "page");
       btn.addEventListener("click", (e) => {
@@ -459,7 +462,14 @@
       }));
     };
     paintPins();
+    const nv = newVersion(), upOn = settings.updates !== false;
     const body = [
+      nv ? h("a", { class: "fx-menu-row fx-update-row", href: UPDATE_ZIP, target: "_blank", rel: "noopener" }, icon("download"),
+        h("span", { class: "fx-switch-text" }, h("span", { text: `Update to ${nv}` }), h("small", { text: "Unzip over your Flex+ folder, then reload it" }))) : null,
+      h("button", { type: "button", class: "fx-menu-row fx-switch-row", role: "switch", "aria-checked": String(upOn),
+        onclick: (e) => { e.stopPropagation(); save({ updates: !upOn }); if (!upOn) checkUpdate(true); else buildDock(dockUser); openSettings($('#fx-dock [data-key="settings"]')); } },
+        icon("download"), h("span", { class: "fx-switch-text" }, h("span", { text: "Update alerts" })), h("i", { class: "fx-toggle", "aria-hidden": "true" })),
+      h("span", { class: "fx-menu-sep" }),
       h("div", { class: "fx-set-row" }, h("span", { class: "fx-set-label", text: "Theme" }), seg),
       h("span", { class: "fx-menu-sep" }),
       h("div", { class: "fx-set-label fx-set-head", text: "Dock" }), pins,
@@ -1030,7 +1040,7 @@
     const sw = (on, label, sub, onToggle, disabled) => h("button", { type: "button", class: "fx-menu-row fx-switch-row", role: "switch", "aria-checked": String(!!on), disabled: disabled || null, onclick: (e) => { e.stopPropagation(); onToggle(); } },
       icon("line"), h("span", { class: "fx-switch-text" }, h("span", { text: label }), sub ? h("small", { text: sub }) : null), h("i", { class: "fx-toggle", "aria-hidden": "true" }));
     const list = others();
-    const compareRow = sw(DB.fxCompare && list.length, "Compare accounts", list.length ? `${list.length} saved on this device` : "Add an account first", () => { dbSet({ fxCompare: !DB.fxCompare }); close(); if (page === "marks" || page === "attendance") location.reload(); else toast(DB.fxCompare ? "Comparison is on for Marks and Attendance." : "Comparison is off."); }, !list.length);
+    const compareRow = list.length ? sw(DB.fxCompare, "Compare accounts", `${list.length} saved on this device`, () => { dbSet({ fxCompare: !DB.fxCompare }); close(); if (page === "marks" || page === "attendance") location.reload(); else toast(DB.fxCompare ? "Comparison is on for Marks and Attendance." : "Comparison is off."); }) : null;
     const people = list.map((a) => h("div", { class: "fx-acct" }, face({ name: a.name, photo: a.photo, n: accounts().indexOf(a) }, "fx-acct-face"),
       h("span", { class: "fx-acct-text" }, h("span", { text: a.name }), h("small", { text: `Saved ${ago(Math.max((DB["fxMarks:" + a.id] || {}).at || 0, (DB["fxAtt:" + a.id] || {}).at || 0))}` })),
       h("button", { type: "button", class: "fx-acct-x", title: `Remove ${a.name}`, "aria-label": `Remove ${a.name}`, onclick: (e) => { e.stopPropagation(); dbDel(["fxAcct:" + a.id, "fxMarks:" + a.id, "fxAtt:" + a.id, "fxCard:" + a.id]); openProfile(btn); } }, icon("minus"))));
@@ -1044,15 +1054,14 @@
     const mini = idCard({ size: "sm" });
     const cardBtn = h("button", { type: "button", class: "fx-card-peek", "aria-label": "Open your student card", onclick: () => { close(); openCardSheet(); } }, mini);
     const head = h("div", { class: "fx-bubble-user" }, avatar(u, "fx-bubble-avatar"), h("span", { class: "fx-bubble-name", text: u.name || "Student" }));
-    b = bubble(btn, [head, cardBtn, h("span", { class: "fx-menu-sep" }), compareRow, people.length ? h("div", { class: "fx-accts" }, people) : null, h("span", { class: "fx-menu-sep" }), m.box], "fx-bubble-profile");
+    b = bubble(btn, [head, cardBtn, h("span", { class: "fx-menu-sep" }), ...(compareRow ? [compareRow, h("div", { class: "fx-accts" }, people), h("span", { class: "fx-menu-sep" })] : []), m.box], "fx-bubble-profile");
     b.place();
   }
   function confirmAdd(btn) {
     let b;
     const body = h("div", { class: "fx-add" },
       h("b", { text: "Add an account" }),
-      h("p", { text: "Flex lets one account sign in at a time. Flex+ will sign you out. Sign in with the other account, and Flex+ saves its marks and attendance on this device. Then sign back in to yours." }),
-      h("p", { class: "fx-add-note", text: "Only numbers and a small photo are kept, on this device. Remove an account any time from this menu." }),
+      h("p", { text: "You'll be signed out. Sign in with the other account so Flex+ can save its marks, then sign back in." }),
       h("div", { class: "fx-add-actions" },
         h("button", { type: "button", class: "fx-pill", text: "Cancel", onclick: () => b.close() }),
         h("button", { type: "button", class: "fx-pill fx-pill-primary", text: "Sign out and add", onclick: () => { b.close(); startAdding(); } })));
@@ -1204,8 +1213,7 @@
     const draw = () => slot.replaceChildren(idCard({ size: "lg" }));
     const sheet = h("div", { class: "fx-sheet fx-sheet-solo", role: "dialog", "aria-label": "Student card", "data-fx-own": "" },
       h("div", { class: "fx-sheet-scrim", onclick: () => shut() }),
-      h("div", { class: "fx-sheet-panel" }, slot,
-        h("div", { class: "fx-sheet-actions" }, h("button", { type: "button", class: "fx-pill", text: "Close", onclick: () => shut() }))));
+      h("div", { class: "fx-sheet-panel" }, slot));
     const shut = () => { document.removeEventListener("keydown", esc, true); sheet.classList.add("fx-out"); setTimeout(() => sheet.remove(), calm() ? 0 : 180); };
     const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); shut(); } };
     document.addEventListener("keydown", esc, true);
@@ -2330,6 +2338,24 @@
      Chrome's Speculation Rules prerender a portal page while the pointer rests on its link (dock, palette, tiles), so
      the click shows it at once. Only pages that just show data are listed; anything that changes something is left out. */
   const SAFE = /^\/(home(\/index)?)?\/?$|^\/student\/(studentattendance|studentmarks|transcript|gradereport|tentativestudyplan|studentplorpt|challan)|^\/consolidatedfeereport/i;
+  /* Update alerts: reads the version in the public repo's manifest at most every 6 hours (no cookies, nothing sent). */
+  const UPDATE_SRC = "https://raw.githubusercontent.com/rayyanasd/flex-plus/main/manifest.json";
+  const UPDATE_ZIP = "https://github.com/rayyanasd/flex-plus/archive/refs/heads/main.zip";
+  const myVersion = () => { try { return chrome.runtime.getManifest().version; } catch { return "0"; } };
+  const newerThan = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; } return false; };
+  const newVersion = () => { const u = DB.fxUpd; return settings.updates !== false && u && u.latest && newerThan(u.latest, myVersion()) ? u.latest : ""; };
+  function checkUpdate(force) {
+    if (settings.updates === false) return;
+    const u = DB.fxUpd || {};
+    if (!force && Date.now() - (u.at || 0) < 6 * 3600e3) return;
+    fetch(UPDATE_SRC, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
+      if (!m || !/^\d+(\.\d+){0,3}$/.test(String(m.version || ""))) return;
+      const had = newVersion();
+      dbSet({ fxUpd: { at: Date.now(), latest: m.version } });
+      if (newVersion() !== had) buildDock(dockUser);
+    }, () => {});
+  }
   function prerenderLinks() {
     if (!HTMLScriptElement.supports || !HTMLScriptElement.supports("speculationrules") || $("#fx-spec")) return;
     const urls = nav.filter((n) => n.key !== page).map((n) => { try { return new URL(n.href, location.href); } catch { return null; } })
