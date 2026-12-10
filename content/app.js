@@ -1246,7 +1246,6 @@
     buildDock(dockUser);
   }
   addEventListener("popstate", () => { if (location.hash === "#gpa") openGpa(false); else closeGpa(true); });
-  const gradeTone = (g) => (!g ? "" : /^A/.test(g) ? "good" : /^B/.test(g) ? "good" : /^C/.test(g) ? "mid" : "low");
   function renderGpa() {
     $("#fx-gpa")?.remove();
     const view = h("section", { id: "fx-gpa", "data-fx-own": "" });
@@ -1263,101 +1262,103 @@
     const save = (g) => { dbSet({ fxGpa: g }); update(); };
     const edit = (code, patch) => { const g = G(); g.courses = Object.assign({}, g.courses, { [code]: Object.assign({}, g.courses[code], patch) }); save(g); };
     const setOpt = (patch) => { const g = G(); g.opts = Object.assign({}, g.opts, patch); save(g); };
-    const numIn = (val, ph, onset, o = {}) => {
-      const i = h("input", { type: "number", inputmode: "decimal", min: o.min ?? 0, max: o.max ?? 100, step: o.step ?? "any", value: isFinite(val) ? String(Math.round(val * 100) / 100) : "", placeholder: ph, "aria-label": o.label || "" });
+    // Controls in the app's own vocabulary: chips shaped like the semester picker, and the % / Marks switch.
+    const chip = (label, val, ph, onset, o = {}) => {
+      const i = h("input", { type: "number", inputmode: "decimal", min: o.min ?? 0, max: o.max ?? 100, step: o.step ?? "any", value: isFinite(val) ? String(Math.round(val * 100) / 100) : "", placeholder: ph, "aria-label": o.aria || label });
       i.addEventListener("change", () => { const v = parseFloat(i.value); onset(isFinite(v) ? v : null); });
-      return i;
+      return h("label", { class: "fx-gchip" }, h("span", { text: label }), i, o.unit ? h("em", { text: o.unit }) : null);
     };
-    // Segmented choice; value undefined means the first option (the default).
-    const segOf = (opts, cur, onpick, label) => {
-      const seg = h("div", { class: "fx-theme-seg fx-gpa-seg", role: "radiogroup", "aria-label": label || "" });
-      const paint = (v) => seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x.dataset.v === v)));
-      opts.forEach(([v, t]) => seg.append(h("button", { type: "button", role: "radio", "data-v": v, onclick: () => { paint(v); onpick(v); } }, t)));
+    const pick = (label, opts, cur, onset) => {
+      const sel = h("select", { "aria-label": label }, opts.map(([v, t]) => h("option", { value: v, text: t })));
+      sel.value = cur || ""; sel.addEventListener("change", () => onset(sel.value || undefined));
+      return h("label", { class: "fx-gchip fx-gchip-sel" }, h("span", { text: label }), sel);
+    };
+    const toggle = (opts, cur, onpick, label) => {
+      const box = h("div", { class: "fx-switch fx-switch-sm", role: "radiogroup", "aria-label": label || "" });
+      const paint = (v) => box.querySelectorAll("button").forEach((x) => { const on = x.dataset.v === v; x.classList.toggle("fx-on", on); x.setAttribute("aria-checked", String(on)); });
+      opts.forEach(([v, t]) => box.append(h("button", { type: "button", class: "fx-switch-item", role: "radio", "data-v": v, text: t, onclick: (e) => { e.stopPropagation(); paint(v); onpick(v); } })));
       paint(cur ?? opts[0][0]);
-      return seg;
+      return box;
     };
-    const field = (k, el, unit, cls = "") => h("label", { class: "fx-gpa-f " + cls }, h("span", { class: "fx-gpa-k", text: k }), h("span", { class: "fx-gpa-cell" }, el, unit ? h("i", { text: unit }) : null));
-    const signed = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + fmt(Math.abs(v), Math.abs(v) % 1 ? 1 : 0);
     const GRADES = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "F"];
+    const chipTone = (g) => (!g ? "todo" : /^[AB]/.test(g) ? "prog" : /^C/.test(g) ? "done" : "fail");
 
-    // Banner: EGPA and the CGPA it leads to, an Options button, and Reset once anything differs from Flex+'s estimate.
     const pills = h("div", { class: "fx-bigstats" });
     aside(head).append(pills);
-    const optBtn = h("button", { type: "button", class: "fx-pill fx-gpa-tool", "aria-expanded": "false" }, icon("settings"), h("span", { text: "Options" }));
-    const resetBtn = h("button", { type: "button", class: "fx-pill fx-gpa-tool", onclick: () => { dbSet({ fxGpa: {} }); renderGpa(); } }, h("span", { text: "Reset" }));
-    $(".fx-banner-text", head).append(h("div", { class: "fx-gpa-tools" }, optBtn, resetBtn));
 
-    // Page options: what-ifs that apply to every course. Defaults follow FAST's policy.
-    const O = gpaOpts(), past = G().past || {}, st = DB.stats || {};
-    const pastBase = M.project([], (st.rows || []).length ? { rows: (st.rows || []).filter((r) => r.term !== st.currentTerm) } : null);
-    const sumCr = () => { let n = 0; for (const r of M.counted((st.rows || []).filter((r) => r.term !== st.currentTerm)).values()) n += r.cr; return n; };
-    const centre = h("select", { "aria-label": "Grade at the class average" }, [["", "Policy"], ...["B+", "B", "B-", "C+", "C"].map((g) => [g, g])].map(([v, t]) => h("option", { value: v, text: t })));
-    centre.value = O.centre || ""; centre.addEventListener("change", () => setOpt({ centre: centre.value || undefined }));
-    const pastCg = numIn(past.cgpa, isFinite(pastBase.cgpa) ? fmt(pastBase.cgpa, 2) : "–", (v) => { const g = G(); g.past = Object.assign({}, g.past, { cgpa: v }); save(g); }, { max: 4, label: "CGPA before this semester" });
-    const pastCr = numIn(past.credits, isFinite(pastBase.cgpa) ? String(sumCr()) : "–", (v) => { const g = G(); g.past = Object.assign({}, g.past, { credits: v }); save(g); }, { max: 400, step: 1, label: "Credits before this semester" });
-    const options = h("section", { class: "fx-card fx-gpa-opts", hidden: "", "data-fx-own": "" },
-      h("div", { class: "fx-gpa-optgrid" },
-        field("Scaling on every course", numIn(O.scale, "0", (v) => setOpt({ scale: v || undefined }), { min: -50, max: 50, label: "Scaling on every course" }), "%"),
-        h("div", { class: "fx-gpa-f" }, h("span", { class: "fx-gpa-k", text: "Marks shown as “-”" }),
-          segOf([["auto", "Not in yet"], ["zero", "Zero"]], missingMode(), (v) => { const g = G(); g.missing = v; dbSet({ fxGpa: g }); renderGpa(); })),
-        h("div", { class: "fx-gpa-f" }, h("span", { class: "fx-gpa-k", text: "Round before grading" }),
-          segOf([["on", "On"], ["off", "Off"]], O.round === false ? "off" : "on", (v) => setOpt({ round: v === "off" ? false : undefined }))),
-        field("Relative grade width", numIn(O.width, "5", (v) => setOpt({ width: v >= 1 ? v : undefined }), { min: 1, max: 15, step: 1, label: "Points per grade" }), "pts"),
-        field("Grade at class average", centre),
-        h("div", { class: "fx-gpa-f" }, h("span", { class: "fx-gpa-k", text: "Pass and A limits" }),
-          segOf([["on", "Policy"], ["off", "None"]], O.limits === false ? "off" : "on", (v) => setOpt({ limits: v === "off" ? false : undefined }))),
-        field("CGPA before this semester", pastCg),
-        field("Credits in it", pastCr)));
-    optBtn.addEventListener("click", () => { const open = options.hidden; options.hidden = !open; optBtn.setAttribute("aria-expanded", String(open)); });
-
-    // One line per course: projected % and grade. Tap a course to change what Flex+ assumed for it.
-    const rowsBox = h("div", { class: "fx-gpa-rows" });
+    // This semester: one row per course on the same track as Marks. The dot is where you're headed,
+    // the ring is where the next grade starts.
+    const list = h("div", { class: "fx-dumbbells fx-gpa-chart" },
+      h("div", { class: "fx-db fx-db-axis", "aria-hidden": "true" }, h("span"), h("span", { class: "fx-db-scale" }, [0, 25, 50, 75, 100].map((v) => h("span", { style: { left: v + "%" }, text: String(v) }))), h("span")));
     const cells = new Map();
-    for (const r of gpaRows()) {
-      const proj = h("b", { class: "fx-gpa-proj" }), grade = h("span", { class: "fx-gpa-grade" }), meta = h("span", { class: "fx-gpa-meta" });
-      const inc = h("input", { type: "checkbox", checked: r.include || null });
-      inc.addEventListener("change", () => edit(r.code, { include: inc.checked }));
-      const mcaIn = numIn(r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 1) : "–", (v) => edit(r.code, { mca: v }), { label: `Class average for ${r.code}` });
-      const pin = h("select", { "aria-label": `Grade for ${r.code}` }, [["", "Auto"], ...GRADES.map((g) => [g, g])].map(([v, t]) => h("option", { value: v, text: t })));
-      pin.value = r.edited.grade || ""; pin.addEventListener("change", () => edit(r.code, { grade: pin.value || undefined }));
-      const mcaF = field("Class average", mcaIn, "%");
+    gpaRows().forEach((r, i) => {
+      const dot = h("b", { class: "fx-db-you" }), ref = h("u", { class: "fx-db-cls" }), seg = h("i", { class: "fx-db-seg" });
+      const pct = h("span"), g = h("span", { class: "fx-g" });
+      const row = h("button", { type: "button", class: "fx-db fx-gpa-row", "aria-expanded": "false", title: r.name, style: { "--i": i } },
+        h("span", { class: "fx-db-label", text: r.code }), h("span", { class: "fx-db-track" }, seg, ref, dot), h("span", { class: "fx-db-val" }, pct, g));
+      const inc = toggle([["on", "Counted"], ["off", "Left out"]], r.include ? "on" : "off", (v) => edit(r.code, { include: v === "on" }), `Count ${r.code}`);
+      const mca = chip("Class", r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 0) : "–", (v) => edit(r.code, { mca: v }), { unit: "%", aria: `Class average for ${r.code}` });
       const panel = h("div", { class: "fx-gpa-edit", hidden: "" },
-        field("On the rest", numIn(r.edited.exp, isFinite(r.you) ? fmt(r.you, 1) : "–", (v) => edit(r.code, { exp: v }), { label: `Expected percent on the rest of ${r.code}` }), "%"),
-        field("Scaling", numIn(r.edited.scale, "0", (v) => edit(r.code, { scale: v || undefined }), { min: -50, max: 50, label: `Scaling for ${r.code}` }), "%"),
-        h("div", { class: "fx-gpa-f" }, h("span", { class: "fx-gpa-k", text: "Grading" }), segOf([["relative", "Relative"], ["absolute", "Absolute"]], r.scheme, (v) => edit(r.code, { scheme: v }), `Grading for ${r.code}`)),
-        mcaF,
-        field("Credits", numIn(r.edited.cr, String(r.cr), (v) => edit(r.code, { cr: v }), { max: 6, step: 1, label: `Credits for ${r.code}` })),
-        field("Grade", pin),
-        h("label", { class: "fx-gpa-f fx-gpa-inc" }, inc, h("span", { text: "Count in EGPA" })),
-        r.replaces ? h("button", { type: "button", class: "fx-tag fx-gpa-rep" + (r.edited.repeat === false ? " fx-off" : ""), onclick: (e) => { const off = (G().courses[r.code] || {}).repeat !== false; e.currentTarget.classList.toggle("fx-off", off); edit(r.code, { repeat: !off }); } }, `Replaces ${r.replaces.grade}`) : null);
-      const btn = h("button", { type: "button", class: "fx-gpa-row", "aria-expanded": "false", onclick: () => { const open = panel.hidden; panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); } },
-        h("span", { class: "fx-gpa-name" }, h("span", { class: "fx-course-code", text: r.code }), h("span", { class: "fx-gpa-title", text: r.name, title: r.name })),
-        meta, proj, grade);
-      cells.set(r.code, { proj, grade, meta, btn, mcaIn, mcaF });
-      rowsBox.append(h("div", { class: "fx-gpa-item" }, btn, panel));
-    }
+        h("div", { class: "fx-gpa-edit-head" }, h("b", { text: r.name }), r.replaces ? h("span", { text: `Repeat · replaces ${r.replaces.grade}` }) : null),
+        h("div", { class: "fx-gchips" },
+          toggle([["relative", "Relative"], ["absolute", "Absolute"]], r.scheme, (v) => edit(r.code, { scheme: v }), `Grading for ${r.code}`),
+          chip("Rest", r.edited.exp, isFinite(r.you) ? fmt(r.you, 0) : "–", (v) => edit(r.code, { exp: v }), { unit: "%", aria: `Expected percent on the rest of ${r.code}` }),
+          mca,
+          chip("Scale", r.edited.scale, "0", (v) => edit(r.code, { scale: v || undefined }), { min: -50, max: 50, unit: "pts", aria: `Scaling for ${r.code}` }),
+          chip("Credits", r.edited.cr, String(r.cr), (v) => edit(r.code, { cr: v }), { max: 6, step: 1 }),
+          pick("Grade", [["", "Auto"], ...GRADES.map((x) => [x, x])], r.edited.grade, (v) => edit(r.code, { grade: v })),
+          inc));
+      row.addEventListener("click", () => { const open = panel.hidden; $$(".fx-gpa-edit", list).forEach((p) => { p.hidden = true; }); $$(".fx-gpa-row", list).forEach((b) => b.setAttribute("aria-expanded", "false")); panel.hidden = !open; row.setAttribute("aria-expanded", String(open)); });
+      cells.set(r.code, { row, dot, ref, seg, pct, g, mca });
+      list.append(row, panel);
+    });
+
+    // Assumptions: FAST's policy by default, every number open to a what-if. Folded like All marks.
+    const O = gpaOpts(), past = G().past || {}, st = DB.stats || {};
+    const before = (st.rows || []).filter((r) => r.term !== st.currentTerm);
+    const pastBase = M.project([], before.length ? { rows: before } : null);
+    let pastCr = 0; for (const r of M.counted(before).values()) pastCr += r.cr;
+    const meta = h("span", { class: "fx-sum-meta" });
+    const reset = h("button", { type: "button", class: "fx-switch-item fx-gpa-reset", text: "Reset", onclick: (e) => { e.preventDefault(); e.stopPropagation(); dbSet({ fxGpa: {} }); renderGpa(); } });
+    const fold = h("details", { class: "fx-disclosure fx-fold fx-gpa-fold", "data-fx-own": "" },
+      h("summary", null, icon("chevron", "fx-chev"), h("span", { class: "fx-sum-title", text: "Assumptions" }), meta, reset),
+      h("div", { class: "fx-disclosure-body" },
+        h("div", { class: "fx-gchips" },
+          chip("Scale all", O.scale, "0", (v) => setOpt({ scale: v || undefined }), { min: -50, max: 50, unit: "pts", aria: "Scaling on every course" }),
+          h("span", { class: "fx-gchip-group" }, h("span", { text: "“-” marks" }), toggle([["auto", "Not in yet"], ["zero", "Zero"]], missingMode(), (v) => { const g = G(); g.missing = v; dbSet({ fxGpa: g }); renderGpa(); })),
+          h("span", { class: "fx-gchip-group" }, h("span", { text: "Rounding" }), toggle([["on", "On"], ["off", "Off"]], O.round === false ? "off" : "on", (v) => setOpt({ round: v === "off" ? false : undefined }))),
+          h("span", { class: "fx-gchip-group" }, h("span", { text: "Limits" }), toggle([["on", "Policy"], ["off", "None"]], O.limits === false ? "off" : "on", (v) => setOpt({ limits: v === "off" ? false : undefined }))),
+          chip("Grade width", O.width, "5", (v) => setOpt({ width: v >= 1 ? v : undefined }), { min: 1, max: 15, step: 1, unit: "pts", aria: "Points per grade" }),
+          pick("At class avg", [["", "Policy"], ...["B+", "B", "B-", "C+", "C"].map((x) => [x, x])], O.centre, (v) => setOpt({ centre: v })),
+          chip("CGPA before", past.cgpa, isFinite(pastBase.cgpa) ? fmt(pastBase.cgpa, 2) : "–", (v) => { const g = G(); g.past = Object.assign({}, g.past, { cgpa: v }); save(g); }, { max: 4, aria: "CGPA before this semester" }),
+          chip("Over", past.credits, isFinite(pastBase.cgpa) ? String(pastCr) : "–", (v) => { const g = G(); g.past = Object.assign({}, g.past, { credits: v }); save(g); }, { max: 400, step: 1, unit: "cr", aria: "Credits before this semester" }))));
+
     const update = () => {
       const p = projection(), byCode = new Map(p.courses.map((c) => [c.code, c]));
       for (const r of gpaRows()) {
         const c = cells.get(r.code); if (!c) continue;
-        const pc = byCode.get(r.code), g = pc && pc.grade;
-        const changed = Object.values(r.edited || {}).some((v) => v != null);
-        c.btn.classList.toggle("fx-gpa-off", !r.include);
-        c.btn.classList.toggle("fx-gpa-changed", changed);
-        c.mcaIn.placeholder = isFinite(r.cls) ? fmt(r.cls, 1) : "–"; c.mcaF.hidden = r.scheme !== "relative";
-        c.meta.textContent = `${fmt(r.cr, 0)} cr · ${r.scheme === "relative" ? "Relative" : "Absolute"}`;
-        c.proj.replaceChildren(isFinite(r.pct) ? fmt(r.pct, 0) + "%" : "–");
-        if (r.scale && isFinite(r.pct)) c.proj.append(h("small", { text: `${signed(r.scale)} scaled` }));
-        c.grade.replaceChildren(g ? h("span", { class: "fx-g-pill" + (r.grade ? " fx-g-pinned" : ""), "data-tone": gradeTone(g), title: r.grade ? "Set by you" : "" }, h("b", { text: g })) : h("small", { text: "–" }));
+        const pc = byCode.get(r.code), gr = pc && pc.grade, has = isFinite(r.pct);
+        const nx = has && !r.grade ? M.nextGrade(r.pct, r.scheme, r.mca, r.opts) : null;
+        const x = has ? clamp(r.pct) : 0, nxt = nx ? clamp(nx.at) : NaN;
+        c.row.className = `fx-db fx-gpa-row fx-tone-${!has || !r.include ? "none" : /^[AB]/.test(gr) ? "ok" : "mid"}` + (r.include ? "" : " fx-gpa-off");
+        c.dot.hidden = !has; c.ref.hidden = !isFinite(nxt); c.seg.hidden = !isFinite(nxt);
+        c.dot.style.left = x + "%";
+        if (isFinite(nxt)) { c.ref.style.left = nxt + "%"; c.seg.style.left = x + "%"; c.seg.style.width = nxt - x + "%"; }
+        c.row.title = `${r.name}${gr ? ` · ${gr}` : ""}${nx ? ` · ${nx.grade} from ${nx.at}%` : ""}${r.scale ? ` · scaled ${r.scale > 0 ? "+" : ""}${fmt(r.scale, 1)}` : ""}`;
+        c.pct.textContent = has ? fmt(r.pct, 0) + "%" : "–";
+        c.g.className = "fx-g " + chipTone(gr) + (r.grade ? " fx-g-set" : ""); c.g.textContent = gr || "–";
+        c.mca.hidden = r.scheme !== "relative"; $("input", c.mca).placeholder = isFinite(r.cls) ? fmt(r.cls, 0) : "–";
       }
-      const g = G(), any = Object.keys(g.opts || {}).some((k) => g.opts[k] != null) || g.missing === "zero" || Object.values(g.past || {}).some((v) => v != null) || Object.values(g.courses || {}).some((e) => Object.values(e || {}).some((v) => v != null));
-      resetBtn.hidden = !any;
+      const g = G();
+      const n = Object.keys(g.opts || {}).filter((k) => g.opts[k] != null).length + (g.missing === "zero" ? 1 : 0) + Object.values(g.past || {}).filter((v) => v != null).length
+        + Object.values(g.courses || {}).reduce((s, e) => s + Object.values(e || {}).filter((v) => v != null).length, 0);
+      meta.textContent = n ? `${n} changed` : "FAST policy";
+      reset.hidden = !n;
       const sv = isFinite(p.sgpa) ? fmt(p.sgpa, 2) : "–", cv = isFinite(p.cgpa) ? fmt(p.cgpa, 2) : "–";
-      // Count up once when the page opens; after an edit the numbers just change.
       if (!pills.firstChild) pills.append(bigStat(sv, "EGPA"), bigStat(cv, "CGPA after"));
       else { const b = pills.querySelectorAll(".fx-bigstat > b"); b[0].textContent = sv; b[1].textContent = cv; }
     };
-    view.append(options, card("This semester", h("span", { class: "fx-card-meta-text", text: "Tap a course to change it" }), h("div", { class: "fx-gpa-list" }, rowsBox), "fx-gpa-card"));
+    view.append(card("This semester", legend([["fx-l-ok", "Projected"], ["fx-l-cls", "Next grade"]]), list, "fx-glow fx-gpa-card"), fold);
     update();
   }
 
