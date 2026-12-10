@@ -191,11 +191,16 @@ if (plan === "v111") {
   await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(1200); await shot("v-card-sheet");
   const cardBox = JSON.parse(await ev(`JSON.stringify(document.querySelector('.fx-sheet-card').getBoundingClientRect())`));
   await clip("v-card-zoom", cardBox.x, cardBox.y, cardBox.width, cardBox.height);
-  await ev(`(() => { const i = document.querySelector('.fx-sheet select'); i.value = 'Lahore'; i.dispatchEvent(new Event('change')); return 1; })()`); await sleep(500);
-  await clip("v-card-lahore", cardBox.x, cardBox.y, cardBox.width, cardBox.height);
+  // The card fills itself from Home even when Home was never opened on this device.
+  await editStore(`(st) => { const k = 'fxAcct:' + st.fxMe, a = { ...st[k] }; delete a.roll; delete a.campus; delete a.degree; delete a.batch; return { [k]: a }; }`);
+  await go(BASE + PAGES.attendance, 2400);
+  await ev(`document.querySelector('#fx-dock [data-key=profile]').click()`); await sleep(700);
+  await ev(`document.querySelector('.fx-card-peek').click()`); await sleep(2000); await shot("v-card-fetched");
+  log.push("card after fetch: " + await ev(`document.querySelector('.fx-sheet .fx-id-roll').textContent + ' / ' + document.querySelector('.fx-sheet .fx-id-uni em').textContent`));
   await go(BASE + PAGES.marks, 2400);
   await ev(`document.querySelector('#fx-dock [data-key=gpa]').click()`); await sleep(1500); await shot("v-gpa", true);
-  log.push("gpa: " + await ev(`[...document.querySelectorAll('.fx-gpa-row[data-code]')].map(r => r.dataset.code + ' ' + r.querySelector('.fx-gpa-proj').textContent + ' ' + r.querySelector('.fx-gpa-grade').textContent).join(' | ') + ' || ' + document.querySelector('#fx-gpa .fx-bigstats').textContent`));
+  log.push("gpa: " + await ev(`[...document.querySelectorAll('.fx-gpa-row')].map(r => r.querySelector('.fx-course-code').textContent + ' ' + r.querySelector('.fx-gpa-proj').textContent + ' ' + r.querySelector('.fx-gpa-grade').textContent).join(' | ') + ' || ' + document.querySelector('#fx-gpa .fx-bigstats').textContent`));
+  await ev(`document.querySelector('.fx-gpa-row').click()`); await sleep(400); await shot("v-gpa-edit", true);
   // Two friends: copies of this account's numbers, nudged, saved a while ago.
   await editStore(`(st) => { const me = st.fxMe, m = st['fxMarks:' + me], a = st['fxAtt:' + me]; const out = {};
     const nudge = (f) => ({ ...m, at: Date.now() - f * 3600e3, courses: m.courses.map((c, ci) => ({ ...c, cats: c.cats.map((k) => ({ ...k, items: k.items.map((it) => it[1] == null ? it : [it[0], Math.max(0, Math.min(it[2], +(it[1] * (0.75 + ((ci * 7 + f) % 5) * 0.12)).toFixed(2))), it[2], it[3], it[4], it[5]]) })) })) });

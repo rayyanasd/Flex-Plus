@@ -959,13 +959,11 @@
       const pts = r.points.filter((x) => isFinite(x.v)).sort((a, b) => b.v - a.v);
       const mine = pts.find((x) => x.p.me), rank = mine ? pts.indexOf(mine) + 1 : 0;
       const track = h("span", { class: "fx-db-track" });
-      // Faces that would overlap step up and down so each stays visible.
-      const placed = [];
+      // Every face sits on the line at its own value; hovering one brings it to the front.
       pts.slice().reverse().forEach((x, k) => {
-        const left = clamp((100 * x.v) / max), near = placed.filter((q) => Math.abs(q - left) < 3.6).length;
-        placed.push(left);
+        const left = clamp((100 * x.v) / max);
         const f = face(x.p, "fx-race-face" + (x.p.me ? " fx-race-me" : ""));
-        f.style.left = (calm() ? left : 0) + "%"; f.style.setProperty("--dy", (near ? (near % 2 ? -1 : 1) * Math.ceil(near / 2) * 16 : 0) + "px");
+        f.style.left = (calm() ? left : 0) + "%";
         f.title = `${x.p.me ? "You" : x.p.full}: ${x.text}`;
         if (!calm()) setTimeout(() => later(() => { f.style.left = left + "%"; }), 120 + i * 60 + k * 30);
         track.append(f);
@@ -1067,11 +1065,10 @@
     "Islamabad": ["ISB.NU.EDU.PK", "(051) 111 128 128"], "Lahore": ["LHR.NU.EDU.PK", "(042) 111 128 128"], "Karachi": ["KHI.NU.EDU.PK", "(021) 111 128 128"],
     "Peshawar": ["PWR.NU.EDU.PK", "(091) 111 128 128"], "Chiniot-Faisalabad": ["CFD.NU.EDU.PK", "(041) 111 128 128"], "Multan": ["MUL.NU.EDU.PK", ""],
   };
-  const DEPTS = ["Computer Science", "Software Engineering", "Artificial Intelligence", "Data Science", "Cyber Security", "Electrical Engineering", "Computer Engineering", "Management Sciences", "Accounting and Finance", "FinTech", "Business Analytics", "Sciences and Humanities"];
   const DEPT_OF = [[/\(?CS\)?$|computer science/i, "Computer Science"], [/SE\)?$|software/i, "Software Engineering"], [/AI\)?$|artificial/i, "Artificial Intelligence"], [/DS\)?$|data science/i, "Data Science"],
     [/CY\)?$|cyber/i, "Cyber Security"], [/EE\)?$|electrical/i, "Electrical Engineering"], [/CE\)?$|computer eng/i, "Computer Engineering"], [/BBA|BA\)?$|business/i, "Management Sciences"], [/AF\)?$|accounting/i, "Accounting and Finance"], [/FT\)?$|fintech/i, "FinTech"]];
   function cardData() {
-    const a = DB["fxAcct:" + me] || {}, ed = DB["fxCard:" + me] || {}, u = dockUser || {};
+    const a = DB["fxAcct:" + me] || {}, u = dockUser || {};
     const campusRaw = String(a.campus || "").trim(), campus = Object.keys(CAMPUS).find((c) => c.toLowerCase() === campusRaw.toLowerCase()) || campusRaw || "Islamabad";
     const degree = String(a.degree || "").trim();
     const y = +(String(a.batch || "").match(/(\d{4})/) || [])[1];
@@ -1079,7 +1076,7 @@
       name: a.name || u.name || "Student", roll: a.roll || "", degree, dept: (DEPT_OF.find(([re]) => re.test(degree)) || [])[1] || "",
       campus, expiry: y ? (/spring/i.test(a.batch) ? `31/01/${y + 4}` : `31/07/${y + 4}`) : "", photo: u.photo || a.photo || "",
     };
-    return Object.assign(d, Object.fromEntries(Object.entries(ed).filter(([, v]) => v != null && v !== "")));
+    return d;
   }
   let scrapeUrl = "";
   // Scraped strip: the blue print scraped through to the white core, ragged edges, ink streaks left by the blade, scratches.
@@ -1182,30 +1179,38 @@
     });
     scene.addEventListener("pointerleave", () => { tx = 0; ty = 0; gx = 50; gy = 30; scene.classList.remove("fx-id-live"); if (!raf) raf = requestAnimationFrame(paint); });
   }
+  // Who this account is, from the Home page's University and Personal panels (never the CNIC, phone or email).
+  function idFacts(root) {
+    const uni = portletByTitle(/university/i, root), per = portletByTitle(/personal/i, root);
+    const u = uni ? pairs(uni) : [], p = per ? pairs(per) : [];
+    const get = (re) => (u.find((x) => re.test(x.k)) || {}).v || "";
+    const name = (p.find((x) => /^name$/i.test(x.k)) || {}).v || "";
+    return Object.fromEntries([["roll", get(/roll/i)], ["degree", get(/degree/i)], ["campus", get(/campus/i)], ["section", get(/section/i)], ["batch", get(/batch/i)], ["name", name]].filter(([, v]) => v));
+  }
+  // If Home hasn't been opened on this device yet, read it from the portal once so the card fills itself in.
+  function fillCard() {
+    const a = DB["fxAcct:" + me] || {}, n = nav.find((x) => x.key === "home");
+    if ((a.roll && a.campus) || !n || new URL(n.href, location.href).origin !== location.origin) return Promise.resolve(false);
+    return fetch(n.href, { credentials: "same-origin" }).then((r) => (r.ok && !r.redirected ? r.text() : "")).then((t) => {
+      const f = t ? idFacts(new DOMParser().parseFromString(t, "text/html")) : {};
+      if (!f.roll) return false;
+      rememberMe(dockUser || {}, f); return true;
+    }, () => false);
+  }
   function openCardSheet() {
     $$(".fx-sheet").forEach((s) => s.remove());
+    if (DB["fxCard:" + me]) dbDel(["fxCard:" + me]);
     const slot = h("div", { class: "fx-sheet-card" });
     const draw = () => slot.replaceChildren(idCard({ size: "lg" }));
-    const d = cardData(), ed = Object.assign({}, DB["fxCard:" + me] || {});
-    const set = (k, v) => { ed[k] = v; dbSet({ ["fxCard:" + me]: Object.assign({}, ed) }); draw(); };
-    const field = (k, label, input) => h("label", { class: "fx-field" }, h("span", { text: label }), input);
-    const text = (k, ph) => { const i = h("input", { type: "text", value: d[k] || "", placeholder: ph || "", spellcheck: "false" }); i.addEventListener("input", () => set(k, i.value.trim())); return i; };
-    const pick = (k, opts) => { const s = h("select", null, opts.map((o) => h("option", { value: o, text: o }))); if (!opts.includes(d[k]) && d[k]) s.prepend(h("option", { value: d[k], text: d[k] })); s.value = d[k] || opts[0]; s.addEventListener("change", () => set(k, s.value)); return s; };
-    const form = h("div", { class: "fx-sheet-form" },
-      h("h2", { text: "Your card" }), h("p", { class: "fx-sheet-sub", text: "Filled in from Flex. Change anything; it stays on this device. The CNIC is scraped off." }),
-      field("name", "Name", text("name")), field("roll", "Roll number", text("roll", "25F-0000")),
-      h("div", { class: "fx-field-row" }, field("degree", "Degree", text("degree", "BS(CS)")), field("expiry", "Expiry", text("expiry", "31/07/2029"))),
-      field("campus", "Campus", pick("campus", Object.keys(CAMPUS))), field("dept", "Department", pick("dept", DEPTS)),
-      h("div", { class: "fx-sheet-actions" }, h("button", { type: "button", class: "fx-pill", text: "Reset to Flex", onclick: () => { dbDel(["fxCard:" + me]); sheet.remove(); openCardSheet(); } }),
-        h("button", { type: "button", class: "fx-pill fx-pill-primary", text: "Done", onclick: () => shut() })));
-    const sheet = h("div", { class: "fx-sheet", role: "dialog", "aria-label": "Student card", "data-fx-own": "" },
+    const sheet = h("div", { class: "fx-sheet fx-sheet-solo", role: "dialog", "aria-label": "Student card", "data-fx-own": "" },
       h("div", { class: "fx-sheet-scrim", onclick: () => shut() }),
-      h("div", { class: "fx-sheet-panel" }, slot, form));
+      h("div", { class: "fx-sheet-panel" }, slot,
+        h("div", { class: "fx-sheet-actions" }, h("button", { type: "button", class: "fx-pill", text: "Close", onclick: () => shut() }))));
     const shut = () => { document.removeEventListener("keydown", esc, true); sheet.classList.add("fx-out"); setTimeout(() => sheet.remove(), calm() ? 0 : 180); };
     const esc = (e) => { if (e.key === "Escape") { e.preventDefault(); shut(); } };
     document.addEventListener("keydown", esc, true);
     draw(); document.body.append(sheet);
-    $("input", form)?.focus({ preventScroll: true });
+    fillCard().then((ok) => ok && sheet.isConnected && draw());
   }
 
   /* ---------------------------------------------------------------- GPA page: shown in place of the portal content (#gpa) */
@@ -1242,110 +1247,52 @@
     }
     const G = () => Object.assign({ courses: {} }, DB.fxGpa || {});
     const edit = (code, patch) => { const g = G(); g.courses = Object.assign({}, g.courses, { [code]: Object.assign({}, g.courses[code], patch) }); dbSet({ fxGpa: g }); update(); };
-    const st = DB.stats || {};
     const pills = h("div", { class: "fx-bigstats" });
     aside(head).append(pills);
-    // Courses
-    const list = h("div", { class: "fx-gpa-list" });
-    const listHead = h("div", { class: "fx-gpa-row fx-gpa-head", "aria-hidden": "true" }, ["Course", "Credits", "Grading", "Graded so far", "On the rest", "Class MCA", "Projected", "Grade"].map((t) => h("span", { text: t })));
-    const rowsBox = h("div", { class: "fx-gpa-rows" });
-    list.append(listHead, rowsBox);
     const numIn = (val, ph, onset, o = {}) => {
       const i = h("input", { type: "number", inputmode: "decimal", min: o.min ?? 0, max: o.max ?? 100, step: o.step ?? "any", value: isFinite(val) ? String(Math.round(val * 100) / 100) : "", placeholder: ph, "aria-label": o.label || "" });
       i.addEventListener("change", () => { const v = parseFloat(i.value); onset(isFinite(v) ? v : null); });
       return i;
     };
+    // One line per course: projected % and grade. Tap a course to change what Flex+ assumed for it.
+    const rowsBox = h("div", { class: "fx-gpa-rows" });
     const cells = new Map();
-    const build = () => {
-      rowsBox.replaceChildren();
-      for (const r of gpaRows()) {
-        const seg = h("div", { class: "fx-theme-seg fx-gpa-seg", role: "radiogroup", "aria-label": `Grading for ${r.code}` },
-          [["relative", "Relative"], ["absolute", "Absolute"]].map(([v, t]) => h("button", { type: "button", role: "radio", "aria-checked": String(r.scheme === v), "data-v": v, onclick: () => { edit(r.code, { scheme: v }); seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x.dataset.v === v))); } }, t)));
-        const inc = h("input", { type: "checkbox", checked: r.include || null, "aria-label": `Count ${r.code}` });
-        inc.addEventListener("change", () => edit(r.code, { include: inc.checked }));
-        const graded = h("span", { class: "fx-gpa-graded" }), proj = h("b", { class: "fx-gpa-proj" }), grade = h("span", { class: "fx-gpa-grade" }), need = h("div", { class: "fx-gpa-need" });
-        const mcaIn = numIn(r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 1) : "–", (v) => edit(r.code, { mca: v }), { label: `Class MCA for ${r.code}` });
-        const expIn = numIn(r.edited.exp, isFinite(r.you) ? fmt(r.you, 1) : "–", (v) => edit(r.code, { exp: v }), { label: `Expected percent on the rest of ${r.code}` });
-        const crIn = numIn(r.edited.cr, String(r.cr), (v) => edit(r.code, { cr: v }), { max: 6, step: 1, label: `Credits for ${r.code}` });
-        const rep = r.replaces ? h("button", { type: "button", class: "fx-tag fx-gpa-rep" + (r.edited.repeat === false ? " fx-off" : ""), title: "A repeated course counts only its latest attempt", onclick: () => edit(r.code, { repeat: r.edited.repeat === false }) }, `Repeat, replaces ${r.replaces.grade}`) : null;
-        const row = h("div", { class: "fx-gpa-row", "data-code": r.code },
-          h("label", { class: "fx-gpa-course" }, inc, h("span", { class: "fx-gpa-name" }, h("span", { class: "fx-course-code", text: r.code }), h("span", { class: "fx-gpa-title", text: r.name, title: r.name }), rep)),
-          h("span", { class: "fx-gpa-cell", "data-k": "Credits" }, crIn), h("span", { class: "fx-gpa-cell", "data-k": "Grading" }, seg), h("span", { class: "fx-gpa-cell", "data-k": "Graded so far" }, graded),
-          h("span", { class: "fx-gpa-cell", "data-k": "On the rest" }, expIn, h("i", { text: "%" })), h("span", { class: "fx-gpa-cell fx-gpa-mca", "data-k": "Class MCA" }, mcaIn, h("i", { text: "%" })),
-          h("span", { class: "fx-gpa-cell", "data-k": "Projected" }, proj), h("span", { class: "fx-gpa-cell", "data-k": "Grade" }, grade), need);
-        cells.set(r.code, { graded, proj, grade, need, row, mcaIn, expIn });
-        rowsBox.append(row);
-      }
-    };
-    // Before this semester
-    const pastBox = h("div", { class: "fx-card-body fx-gpa-past" });
-    const settingsBox = h("div", { class: "fx-card-body fx-gpa-settings" });
-    const tableBox = h("div", { class: "fx-card-body fx-gpa-table" });
+    for (const r of gpaRows()) {
+      const proj = h("b", { class: "fx-gpa-proj" }), grade = h("span", { class: "fx-gpa-grade" }), meta = h("span", { class: "fx-gpa-meta" });
+      const seg = h("div", { class: "fx-theme-seg fx-gpa-seg", role: "radiogroup", "aria-label": `Grading for ${r.code}` },
+        [["relative", "Relative"], ["absolute", "Absolute"]].map(([v, t]) => h("button", { type: "button", role: "radio", "aria-checked": String(r.scheme === v), "data-v": v, onclick: () => { edit(r.code, { scheme: v }); seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x.dataset.v === v))); } }, t)));
+      const inc = h("input", { type: "checkbox", checked: r.include || null });
+      inc.addEventListener("change", () => edit(r.code, { include: inc.checked }));
+      const mcaIn = numIn(r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 1) : "–", (v) => edit(r.code, { mca: v }), { label: `Class average for ${r.code}` });
+      const f = (k, el, unit) => h("label", { class: "fx-gpa-f" }, h("span", { text: k }), h("span", { class: "fx-gpa-cell" }, el, unit ? h("i", { text: unit }) : null));
+      const panel = h("div", { class: "fx-gpa-edit", hidden: "" },
+        f("Credits", numIn(r.edited.cr, String(r.cr), (v) => edit(r.code, { cr: v }), { max: 6, step: 1, label: `Credits for ${r.code}` })),
+        h("div", { class: "fx-gpa-f" }, h("span", { text: "Grading" }), seg),
+        f("On the rest", numIn(r.edited.exp, isFinite(r.you) ? fmt(r.you, 1) : "–", (v) => edit(r.code, { exp: v }), { label: `Expected percent on the rest of ${r.code}` }), "%"),
+        h("span", { class: "fx-gpa-mca" }, f("Class average", mcaIn, "%")),
+        h("label", { class: "fx-gpa-f fx-gpa-inc" }, inc, h("span", { text: "Count in EGPA" })),
+        r.replaces ? h("button", { type: "button", class: "fx-tag fx-gpa-rep" + (r.edited.repeat === false ? " fx-off" : ""), onclick: (e) => { const off = (G().courses[r.code] || {}).repeat !== false; e.currentTarget.classList.toggle("fx-off", off); edit(r.code, { repeat: !off }); } }, `Replaces ${r.replaces.grade}`) : null);
+      const btn = h("button", { type: "button", class: "fx-gpa-row", "aria-expanded": "false", onclick: () => { const open = panel.hidden; panel.hidden = !open; btn.setAttribute("aria-expanded", String(open)); } },
+        h("span", { class: "fx-gpa-name" }, h("span", { class: "fx-course-code", text: r.code }), h("span", { class: "fx-gpa-title", text: r.name, title: r.name })),
+        meta, proj, grade);
+      cells.set(r.code, { proj, grade, meta, btn, mcaIn, mca: panel.querySelector(".fx-gpa-mca") });
+      rowsBox.append(h("div", { class: "fx-gpa-item" }, btn, panel));
+    }
     const update = () => {
       const p = projection(), byCode = new Map(p.courses.map((c) => [c.code, c]));
       for (const r of gpaRows()) {
         const c = cells.get(r.code); if (!c) continue;
-        const pc = byCode.get(r.code);
-        c.row.classList.toggle("fx-gpa-off", !r.include);
-        c.mcaIn.placeholder = isFinite(r.cls) ? fmt(r.cls, 1) : "–"; c.row.querySelector(".fx-gpa-mca").classList.toggle("fx-dim", r.scheme !== "relative");
-        c.graded.replaceChildren(r.graded ? h("span", null, h("b", { text: fmt(r.you, 1) + "%" }), h("small", { text: r.weighted ? ` of ${fmt(r.done, 0)}` : ` raw` })) : h("small", { text: "Nothing yet" }));
-        c.proj.textContent = isFinite(r.pct) ? fmt(r.pct, 1) + "%" : "–";
-        const g = pc && pc.grade;
-        c.grade.replaceChildren(g ? h("span", { class: "fx-g-pill", "data-tone": gradeTone(g) }, h("b", { text: g }), h("small", { text: fmt(M.POINTS[g], 2) })) : h("small", { text: "–" }));
-        // What it takes to reach the next grade, if anything is left to mark.
-        let note = "";
-        const nx = isFinite(r.pct) && M.nextGrade(r.pct, r.scheme, r.mca);
-        const left = r.weighted ? 100 - r.done : 0;
-        if (nx && left > 0.5) {
-          const needPct = ((nx.at - 0.5 - r.earned) / left) * 100;
-          note = needPct <= 100 ? `${fmt(Math.max(0, needPct), 0)}% on the remaining ${fmt(left, 0)} marks gets ${nx.grade}` : `${nx.grade} is out of reach on the remaining ${fmt(left, 0)} marks`;
-        } else if (r.weighted && left <= 0.5 && r.graded) note = "Every mark is in.";
-        c.need.textContent = note;
+        const pc = byCode.get(r.code), g = pc && pc.grade;
+        c.btn.classList.toggle("fx-gpa-off", !r.include);
+        c.mcaIn.placeholder = isFinite(r.cls) ? fmt(r.cls, 1) : "–"; c.mca.hidden = r.scheme !== "relative";
+        c.meta.textContent = `${fmt(r.cr, 0)} cr · ${r.scheme === "relative" ? "relative" : "absolute"}`;
+        c.proj.textContent = isFinite(r.pct) ? fmt(r.pct, 0) + "%" : "–";
+        c.grade.replaceChildren(g ? h("span", { class: "fx-g-pill", "data-tone": gradeTone(g) }, h("b", { text: g })) : h("small", { text: "–" }));
       }
-      pills.replaceChildren(bigStat(isFinite(p.sgpa) ? fmt(p.sgpa, 2) : "–", "projected SGPA"), bigStat(isFinite(p.cgpa) ? fmt(p.cgpa, 2) : "–", "projected CGPA"));
-      // Before this semester
-      const g = G(), past = g.past || {}, base = M.project([], (st.rows || []).length ? { rows: st.rows } : null);
-      const sems = st.sems || [], last = sems[sems.length - 1] || {};
-      pastBox.replaceChildren(
-        h("div", { class: "fx-field-row" },
-          h("label", { class: "fx-field" }, h("span", { text: "CGPA before this semester" }), numIn(past.cgpa, isFinite(base.cgpa) ? fmt(base.cgpa, 2) : isFinite(last.cgpa) ? fmt(last.cgpa, 2) : "–", (v) => { const gg = G(); gg.past = Object.assign({}, gg.past, { cgpa: v }); dbSet({ fxGpa: gg }); update(); }, { max: 4, label: "CGPA before this semester" })),
-          h("label", { class: "fx-field" }, h("span", { text: "Credits counted in it" }), numIn(past.credits, isFinite(base.cgpa) ? String(sumCr(st.rows)) : "–", (v) => { const gg = G(); gg.past = Object.assign({}, gg.past, { credits: v }); dbSet({ fxGpa: gg }); update(); }, { max: 400, step: 1, label: "Credits counted in it" }))),
-        h("p", { class: "fx-gpa-fine", text: (st.rows || []).length ? "Worked out from your transcript: the latest attempt of each course, without W, I, S and non-credit courses. Type over it to try other numbers." : "Open Transcript once and Flex+ fills these in." }));
-      settingsBox.replaceChildren(
-        h("div", { class: "fx-set-row" }, h("span", { class: "fx-set-label", text: "A mark shown as “-”" }),
-          h("div", { class: "fx-theme-seg", role: "radiogroup" }, [["auto", "Wait for it"], ["zero", "Count as zero"]].map(([v, t]) => h("button", { type: "button", role: "radio", "aria-checked": String(missingMode() === v), onclick: () => { const gg = G(); gg.missing = v; dbSet({ fxGpa: gg }); build(); update(); } }, t)))),
-        h("p", { class: "fx-gpa-fine", text: "Wait for it: a “-” after your last graded item in a section is treated as not entered yet. Earlier ones count as missed (zero), which is how Flex totals them." }),
-        h("button", { type: "button", class: "fx-pill", text: "Reset my changes", onclick: () => { const gg = G(); dbSet({ fxGpa: { missing: gg.missing } }); build(); update(); } }));
-      // Grade table for the course you're looking at
-      const pickCode = tableBox.dataset.code || (p.courses.find((c) => c.scheme === "relative" && isFinite(c.mca)) || p.courses[0] || {}).code;
-      const sel = p.courses.find((c) => c.code === pickCode) || p.courses[0];
-      tableBox.replaceChildren(sel ? gradeStrip(sel) : h("span", { text: "No course to show." }));
-      if (sel) tableBox.prepend(h("div", { class: "fx-switch fx-switch-sm" }, p.courses.map((c) => h("button", { type: "button", class: "fx-switch-item" + (c.code === sel.code ? " fx-on" : ""), text: c.code, onclick: () => { tableBox.dataset.code = c.code; update(); } }))));
+      pills.replaceChildren(bigStat(isFinite(p.sgpa) ? fmt(p.sgpa, 2) : "–", "EGPA"), bigStat(isFinite(p.cgpa) ? fmt(p.cgpa, 2) : "–", "CGPA after"));
     };
-    build();
-    view.append(card("This semester", h("span", { class: "fx-card-meta-text", text: "Type over any number. Empty means Flex+'s estimate." }), list, "fx-gpa-card"));
-    view.append(h("div", { class: "fx-split" }, card("Before this semester", null, pastBox), card("Missing marks", null, settingsBox)));
-    view.append(card("Where each grade starts", null, tableBox));
-    view.append(card("How FAST grades", null, h("div", { class: "fx-card-body fx-gpa-rules" },
-      h("p", { text: "Your course percentage is rounded to the nearest whole number, then graded on one of two schemes. Your teacher names the scheme in the course outline." }),
-      h("p", null, h("b", { text: "Absolute: " }), "A+ from 90, A 86, A- 82, B+ 78, B 74, B- 70, C+ 66, C 62, C- 58, D+ 54, D 50, below that F."),
-      h("p", null, h("b", { text: "Relative: " }), "Flex works out the Modified Class Average (MCA), the class average after outliers are dropped with the IQR method. Rounded, the MCA sits in the middle of a C+ if it's below 50, a B- from 50 to 64, or a B from 65. That grade covers MCA ± 2, and every other grade is 5 points wide. 50% always passes and 90% always earns an A. The table stops at 30% for a pass and 65% for an A."),
-      h("p", null, h("b", { text: "GPA: " }), "SGPA and CGPA average grade points by credit hours (A+ and A 4.00, A- 3.67, B+ 3.33, B 3.00, B- 2.67, C+ 2.33, C 2.00, C- 1.67, D+ 1.33, D 1.00, F 0). W, I and non-credit courses carry no points, and a repeated course counts only its latest attempt."),
-      h("p", { class: "fx-gpa-fine", text: "Source: NUCES Grading Policy, effective Spring 2020. Flex+ uses the class average so far as the MCA until you type the real one in; Flex shows the MCA once grades are out." }))));
+    view.append(card("This semester", h("span", { class: "fx-card-meta-text", text: "Tap a course to change it" }), h("div", { class: "fx-gpa-list" }, rowsBox), "fx-gpa-card"));
     update();
-  }
-  const sumCr = (rows) => { let n = 0; for (const r of M.counted(rows || []).values()) n += r.cr; return n; };
-  // One course's grade starts on a 0-100 strip, with your projected percentage marked.
-  function gradeStrip(c) {
-    const t = M.tableFor(c.scheme, c.mca), ent = Object.entries(t).sort((a, b) => a[1] - b[1]);
-    const lo = Math.max(0, Math.min(...ent.map((e) => e[1])) - 10), span = 100 - lo, x = (v) => clamp(((v - lo) / span) * 100);
-    const strip = h("div", { class: "fx-gstrip" });
-    ent.forEach(([g, s], i) => {
-      const end = i + 1 < ent.length ? ent[i + 1][1] : 100;
-      strip.append(h("span", { class: "fx-gstrip-band", "data-tone": gradeTone(g), style: { left: x(s) + "%", width: x(end) - x(s) + "%" }, title: `${g} from ${s}%` }, h("b", { text: g }), h("small", { text: s })));
-    });
-    if (isFinite(c.pct)) { const at = x(Math.round(c.pct)); strip.append(h("i", { class: "fx-gstrip-you", style: { left: at + "%", "--tx": at > 92 ? "-100%" : at < 8 ? "0%" : "-50%" } }, h("span", { text: `You ${fmt(c.pct, 0)}%` }))); }
-    return h("div", null, h("p", { class: "fx-gpa-fine", text: c.scheme === "relative" && isFinite(c.mca) ? `${c.code}, relative, MCA ${fmt(c.mca, 0)}% (rounded ${Math.round(c.mca)}). F below ${ent[0][1]}%.` : `${c.code}, absolute. F below 50%.` }), strip);
   }
 
   /* ---------------------------------------------------------------- Grade summary kept on this device for the Home card */
@@ -1629,7 +1576,7 @@
       const greet = hr >= 5 && hr < 12 ? "Good morning" : hr >= 12 && hr < 17 ? "Good afternoon" : "Good evening";
       const get = (re) => (uniPairs.find((p) => re.test(p.k)) || {}).v || "";
       // For the student card: who this account is (no CNIC, phone or email is kept).
-      rememberMe(user, Object.fromEntries([["roll", get(/roll/i)], ["degree", get(/degree/i)], ["campus", get(/campus/i)], ["section", get(/section/i)], ["batch", get(/batch/i)], ["name", fullName]].filter(([, v]) => v)));
+      rememberMe(user, idFacts(content));
 
       const t0 = today();
       const events = calPairs.map((p) => {
