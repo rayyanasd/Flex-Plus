@@ -150,34 +150,35 @@ html.fx .fx-tile-title { font-size: 15px; font-weight: 500; color: var(--home-in
 
 html.fx .fx-dock-photo { width: 100%; height: 100%; object-fit: cover; object-position: center 25%; }
 
-/* ---------------------------------------------------------------- Page headers: the page's art, a title panel docked to its bottom edge */
+/* ---------------------------------------------------------------- Page headers: title and picker on the left, the key numbers in a stat pill on the right */
 html.fx .fx-banner, html.fx .fx-banner-plain {
-  position: relative; isolation: isolate; display: flex !important; align-items: flex-end; justify-content: space-between; gap: 16px !important;
-  min-height: 172px !important; padding: 0 24px 0 24px !important; margin: 0 0 16px !important; border: 0 !important; border-radius: 26px;
-  background: var(--fx-img) center / cover no-repeat !important; box-shadow: 0 0 0 1px var(--home-line), var(--home-shadow); overflow: hidden !important;
+  display: flex !important; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px 20px !important;
+  min-height: 0 !important; padding: 4px 2px 0 !important; margin: 0 0 22px !important; border: 0 !important; border-radius: 0;
+  background: transparent !important; box-shadow: none; overflow: visible !important;
 }
-html.fx .fx-banner-text {
-  flex: 0 1 auto; min-width: min(320px, 100%); margin-bottom: -1px; padding: 22px 28px 20px; box-sizing: border-box;
-  display: flex; flex-direction: column; align-items: flex-start; border-radius: 20px 20px 0 0; background: var(--home-card);
-  box-shadow: 0 0 0 1px var(--home-line), 0 -10px 30px -18px rgba(0, 0, 0, .25); animation: fx-panel-in .6s var(--ease-enter, ease) both .08s;
-}
-html.fx .fx-banner .fx-page-title { margin: 0 !important; font-size: 30px !important; font-weight: 500 !important; letter-spacing: -.03em; line-height: 1.1 !important; color: var(--home-ink) !important; }
-html.fx .fx-banner form.fx-filter { margin-top: 14px !important; }
+html.fx .fx-banner-text { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-width: 0; }
+html.fx .fx-banner .fx-page-title { margin: 0 !important; font-size: 32px !important; font-weight: 500 !important; letter-spacing: -.03em; line-height: 1.1 !important; color: var(--home-ink) !important; }
+html.fx .fx-banner form.fx-filter { margin: 0 !important; }
 html.fx .fx-banner form.fx-filter select {
   height: 34px !important; padding: 0 34px 0 12px !important; border-radius: 11px !important; border: 0 !important;
   background-color: var(--home-track) !important; color: var(--home-ink) !important; box-shadow: inset 0 0 0 1px var(--home-line) !important; font-size: 13px !important;
 }
-html.fx .fx-banner-aside, html.fx .fx-banner-icon {
-  align-self: center; flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px; border-radius: 22px;
-  background: var(--home-chip); box-shadow: 0 0 0 1px var(--home-chip-edge), 0 14px 30px -14px rgba(0, 0, 0, .45);
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); animation: fx-panel-in .6s var(--ease-enter, ease) both .16s;
+html.fx .fx-banner-aside {
+  display: flex; align-items: stretch; padding: 5px; border-radius: 18px; background: var(--home-card);
+  box-shadow: 0 0 0 1px var(--home-line), var(--home-shadow); animation: fx-panel-in .5s var(--ease-enter, ease) both .08s;
 }
 html.fx .fx-banner-aside:empty { display: none; }
-html.fx .fx-banner-aside:has(.fx-bigstats) { padding: 14px 20px; }
-html.fx .fx-banner-aside:not(:empty) + .fx-banner-icon { display: none; }
-html.fx .fx-banner .fx-ring-wrap { zoom: .86; }
-html.fx .fx-banner-icon { width: 60px; height: 60px; box-sizing: border-box; color: var(--home-ink); border-radius: 18px; }
-html.fx .fx-banner-icon svg { width: 24px; height: 24px; }
+/* Rings shrink to a small gauge with the number beside it */
+html.fx .fx-banner .fx-ring-wrap { width: auto !important; height: auto !important; display: flex !important; align-items: center; gap: 12px; padding: 6px 16px 6px 8px; zoom: 1 !important; }
+html.fx .fx-banner .fx-ring-wrap > svg { position: static !important; width: 40px; height: 40px; flex: none; }
+html.fx .fx-banner .fx-ring-label { position: static !important; inset: auto !important; transform: none !important; justify-items: start; text-align: left; }
+html.fx .fx-banner .fx-ring-label b { font-size: 22px !important; }
+html.fx .fx-banner .fx-ring-label span { margin-top: 2px; font-size: 11.5px; }
+html.fx .fx-banner .fx-bigstats { gap: 0; padding: 0; }
+html.fx .fx-banner .fx-bigstat { justify-items: start; padding: 6px 18px; }
+html.fx .fx-banner .fx-bigstat + .fx-bigstat { box-shadow: inset 1px 0 0 var(--home-line); }
+html.fx .fx-banner .fx-bigstat b { font-size: 24px; }
+html.fx .fx-banner .fx-bigstat span { font-size: 11.5px; margin-top: 3px; }
 
 /* ---------------------------------------------------------------- Folds: course switcher in the title row */
 html.fx details.fx-fold > summary { gap: 12px; }
@@ -195,6 +196,40 @@ html.fx .fx-switch-item.fx-on {
   color: var(--dock-ink); background: var(--dock-tile);
   box-shadow: 0 0 0 1px var(--dock-tile-edge), inset 0 1px 0 var(--dock-tile-highlight), var(--dock-tile-shadow);
 }
+
+html.fx .fx-card-tools { display: flex; align-items: center; gap: 14px; }
+html.fx .fx-switch-sm { margin-left: 0; padding: 2px; border-radius: 10px; }
+html.fx .fx-switch-sm .fx-switch-item { height: 24px; padding: 0 10px; border-radius: 8px; font-family: var(--font-body); }
+
+/* ---------------------------------------------------------------- New since last visit: a small fire */
+html.fx .fx-flame { width: 14px; height: 14px; flex: none; overflow: visible; vertical-align: -2px; filter: drop-shadow(0 0 3px rgba(255, 110, 30, .75)); }
+html.fx .fx-flame path { transform-box: fill-box; transform-origin: 50% 100%; }
+html.fx .fx-flame-out { fill: #ff5f1a; animation: fx-flicker 1.2s ease-in-out infinite alternate; }
+html.fx .fx-flame-in { fill: #ffd24a; animation: fx-flicker .8s ease-in-out infinite alternate-reverse; }
+@keyframes fx-flicker {
+  0% { transform: scale(1, 1) skewX(0deg); }
+  35% { transform: scale(.93, 1.08) skewX(-4deg); }
+  70% { transform: scale(1.04, .94) skewX(3deg); }
+  100% { transform: scale(.97, 1.05) skewX(-2deg); }
+}
+@keyframes fx-ember { 0%, 100% { box-shadow: 0 0 0 1px rgba(255, 120, 40, .55), 0 0 16px -2px rgba(255, 100, 20, .55); } 50% { box-shadow: 0 0 0 1px rgba(255, 150, 60, .8), 0 0 24px 0 rgba(255, 110, 30, .7); } }
+/* Dock: the tile glows and a flame sits on its corner */
+html.fx .fx-dock-item.fx-fire .fx-dock-face { animation: fx-ember 1.8s ease-in-out infinite; }
+html.fx .fx-dock-flame { position: absolute; z-index: 2; top: -13px; right: -9px; width: 26px; height: 26px; filter: drop-shadow(0 0 5px rgba(255, 110, 30, .85)); }
+/* Rows, sections, switcher items and course cards */
+html.fx tr.fx-new > td { background: rgba(255, 110, 30, .12) !important; }
+html.fx tr.fx-new > td:first-child { box-shadow: inset 3px 0 0 #ff6a1f; }
+html.fx .fx-row-flame { margin-right: 8px; }
+html.fx .fx-cat-new {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px 0 6px; margin-left: 10px; border-radius: 7px;
+  font-size: 11.5px; font-weight: 500; color: #9a3a06; background: #ffe6d2;
+}
+html.fx .fx-switch-item.fx-fire { display: inline-flex; align-items: center; gap: 5px; color: var(--home-ink); }
+html.fx .fx-switch-item .fx-flame { width: 12px; height: 12px; }
+html.fx .fx-course.fx-fire { animation: fx-ember 1.8s ease-in-out infinite; }
+html.fx .fx-course-code .fx-flame { width: 12px; height: 12px; margin-left: 6px; }
+html.fx .fx-todo-flame { width: 16px; height: 16px; margin: 0 -3px; }
+html.fx .fx-todo-new .fx-todo-text { font-weight: 500; }
 
 /* ---------------------------------------------------------------- Lecture log */
 html.fx .fx-log .tab-pane > .row { margin: 0 !important; display: block; }
@@ -256,19 +291,14 @@ html.fx tr.fx-missed > td.ObtMarks { color: var(--tone-low) !important; font-wei
   html.fx .fx-tiles { gap: 10px; }
   html.fx .fx-tile-art { height: 118px; padding: 0 10px; gap: 6px; }
   html.fx .fx-chip { height: 28px; padding: 0 9px; font-size: 11.5px; transform: none !important; }
-  html.fx .fx-banner, html.fx .fx-banner-plain { min-height: 140px !important; padding: 0 12px !important; gap: 10px !important; border-radius: 20px; }
-  html.fx .fx-banner-text { min-width: 0; flex: 1 1 auto; padding: 16px 18px 14px; border-radius: 16px 16px 0 0; }
-  html.fx .fx-banner .fx-page-title { font-size: 23px !important; }
-  html.fx .fx-banner-aside { padding: 6px; border-radius: 16px; margin-bottom: 0; }
-  html.fx .fx-banner-aside:has(.fx-bigstats) { padding: 8px 10px; }
-  html.fx .fx-banner .fx-ring-wrap { zoom: .62; }
-  html.fx .fx-banner .fx-bigstats { zoom: .6; }
-  html.fx .fx-banner-icon { width: 46px; height: 46px; border-radius: 14px; }
-  html.fx .fx-banner-icon svg { width: 20px; height: 20px; }
+  html.fx .fx-banner .fx-page-title { font-size: 26px !important; }
+  html.fx .fx-banner-aside { width: 100%; box-sizing: border-box; }
+  html.fx .fx-banner .fx-bigstat { flex: 1; }
+  html.fx .fx-card-tools .fx-legend { display: none; }
   html.fx .fx-log .tab-pane > .row:first-child > .col-md-6:first-child { padding: 14px 16px 4px !important; flex-wrap: wrap; }
   html.fx details.fx-fold > summary { flex-wrap: wrap; row-gap: 10px; }
   html.fx .fx-switch { margin-left: 0; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
-  html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-panel, html.fx .fx-banner-text, html.fx .fx-banner-aside, html.fx .fx-banner-icon { animation: none; }
+  html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-panel, html.fx .fx-banner-aside, html.fx .fx-flame path, html.fx .fx-dock-item.fx-fire .fx-dock-face, html.fx .fx-course.fx-fire { animation: none; }
 }

@@ -176,6 +176,7 @@
     nav = readNav();
     const user = readUser();
     buildDock(user);
+    loadFresh(() => paintDockFire());
     buildPalette(user);
     document.title = (route ? route[2] : txt($(".m-header-head h5")) || "Flex") + " · Flex+";
 
@@ -258,6 +259,7 @@
       el.append(btn); btns.push(btn);
     }
     dockMotion(el, items, btns);
+    paintDockFire();
   }
 
   // Spring physics, ported as is: each icon's size follows a cos² swell around the pointer.
@@ -476,11 +478,10 @@
       }
     }
   }
-  const ART = { attendance: "aqua", marks: "peach", transcript: "sun", gradereport: "water", studyplan: "violet", plo: "violet", challan: "peach", fees: "sun" };
   function pageHead(title, sub, plain) {
-    const head = h("header", { class: "fx-banner fx-rise" + (plain ? " fx-banner-plain" : ""), "data-fx-own": "", style: { "--fx-img": `var(--fx-img-${ART[page] || "hero"})` } },
+    const head = h("header", { class: "fx-banner fx-rise" + (plain ? " fx-banner-plain" : ""), "data-fx-own": "" },
       h("div", { class: "fx-banner-text" }, h("h1", { class: "fx-page-title", text: title })),
-      h("div", { class: "fx-banner-aside" }), h("span", { class: "fx-banner-icon" }, icon(page || "other")));
+      h("div", { class: "fx-banner-aside" }));
     content.prepend(head);
     return head;
   }
@@ -679,17 +680,19 @@
   }
 
   // Dumbbell: class average (hollow) to you (filled). Your dot travels from the class average, so the gap is the motion.
-  function dumbbell(items) {
+  // o.max: the axis top in the items' own unit (100 for percentages); o.val and o.diff format the numbers on the right.
+  function dumbbell(items, o = {}) {
+    const max = o.max || 100, val = o.val || ((v) => fmt(v, 0) + "%"), dif = o.diff || ((v) => fmt(v, 0));
     const list = h("div", { class: "fx-dumbbells" });
-    const axis = h("div", { class: "fx-db fx-db-axis", "aria-hidden": "true" }, h("span"), h("span", { class: "fx-db-scale" }, [0, 25, 50, 75, 100].map((v) => h("span", { style: { left: v + "%" }, text: String(v) }))), h("span"));
+    const axis = h("div", { class: "fx-db fx-db-axis", "aria-hidden": "true" }, h("span"), h("span", { class: "fx-db-scale" }, (o.ticks || [0, 25, 50, 75, 100]).map((v) => h("span", { style: { left: (100 * v) / max + "%" }, text: String(v) }))), h("span"));
     list.append(axis);
     items.forEach((it, i) => {
-      const you = clamp(it.you), cls = clamp(it.cls), has = it.graded && isFinite(it.you);
+      const you = clamp((100 * it.you) / max), cls = clamp((100 * it.cls) / max), has = it.graded && isFinite(it.you);
       const seg = h("i", { class: "fx-db-seg" }), dot = h("b", { class: "fx-db-you" }), ref = h("u", { class: "fx-db-cls" });
       const row = h("button", { class: `fx-db fx-tone-${!has ? "none" : you >= cls ? "ok" : "mid"}`, type: "button", onclick: it.onclick, title: it.title || "", style: { "--i": i } },
         h("span", { class: "fx-db-label", text: it.label }),
         h("span", { class: "fx-db-track" }, has && isFinite(it.cls) ? ref : null, has ? seg : null, has ? dot : null),
-        h("span", { class: "fx-db-val" }, h("span", { text: has ? fmt(you, 0) + "%" : "–" }), has && isFinite(it.cls) ? h("small", { class: you >= cls ? "up" : "down", text: (you >= cls ? "+" : "−") + fmt(Math.abs(you - cls), 0) }) : null));
+        h("span", { class: "fx-db-val" }, h("span", { text: has ? it.text || val(it.you) : "–" }), has && isFinite(it.cls) ? h("small", { class: it.you >= it.cls ? "up" : "down", text: (it.you >= it.cls ? "+" : "−") + dif(Math.abs(it.you - it.cls)) }) : null));
       if (has) {
         const c = isFinite(it.cls) ? cls : you;
         ref.style.left = c + "%"; dot.style.left = (calm() ? you : c) + "%";
@@ -807,6 +810,61 @@
 
   /* ---------------------------------------------------------------- Grade summary kept on this device for the Home card */
   // Holds numbers only (GPAs, course codes, percentages, credits). Never leaves chrome.storage.local.
+  // What is new since you last looked. Only pages you open are read (no requests), so "new" means new since that page last loaded.
+  const FLAME = "M12 2.6c.7 3.3-1.8 5-1.8 7.7 0 1.3.7 2.3 1.8 2.6-.3-1.8.8-3.1 2-4.1 1.7 1.8 3.1 3.8 3.1 6.3A5.1 5.1 0 0 1 12 20.2a5.1 5.1 0 0 1-5.1-5.2c0-3.4 2.6-5.3 3.7-8.5.5-1.3.9-2.6 1.4-3.9z";
+  function flame(cls = "") {
+    const svg = svgEl("svg", { class: "fx-flame " + cls, viewBox: "0 0 24 24", "aria-hidden": "true" });
+    const inner = svgEl("g", { transform: "translate(12 20.2) scale(.58) translate(-12 -20.2)" });
+    inner.append(svgEl("path", { class: "fx-flame-in", d: FLAME }));
+    svg.append(svgEl("path", { class: "fx-flame-out", d: FLAME }), inner);
+    return svg;
+  }
+  let freshCache = {};
+  const FRESH_MS = 3 * 864e5;
+  function loadFresh(cb) { try { chrome.storage.local.get({ fresh: {} }, (r) => { freshCache = (r && r.fresh) || {}; cb(freshCache); }); } catch { cb({}); } }
+  function saveFresh(area, val) { freshCache = Object.assign({}, freshCache, { [area]: val }); try { chrome.storage.local.set({ fresh: freshCache }); } catch {} }
+  const freshKeys = (area) => { const a = freshCache[area]; return a ? a.fresh.filter((x) => Date.now() - x.at < FRESH_MS).map((x) => x.k) : []; };
+  // keys: everything on the page now. Returns the set that is new, and ack(prefix) to mark a course as seen.
+  function trackFresh(area, sid, keys, cb) {
+    loadFresh((fr) => {
+      const prev = fr[area], now = Date.now(), have = new Set(keys);
+      const same = prev && prev.sid === sid && Array.isArray(prev.seen);
+      const fresh = (same ? prev.fresh || [] : []).filter((x) => now - x.at < FRESH_MS && have.has(x.k));
+      if (same) { const seen = new Set(prev.seen); for (const k of keys) if (!seen.has(k) && !fresh.some((x) => x.k === k)) fresh.push({ k, at: now }); }
+      const state = { sid, seen: keys, fresh };
+      saveFresh(area, state); paintDockFire();
+      const ack = (prefix) => { const left = state.fresh.filter((x) => !x.k.startsWith(prefix + "|")); if (left.length !== state.fresh.length) { state.fresh = left; saveFresh(area, state); paintDockFire(); } };
+      cb(new Set(fresh.map((x) => x.k)), ack);
+    });
+  }
+  const FRESH_PAGE = { marks: "marks", att: "attendance" };
+  // hot: [{tr, pane, btn?}] new rows; det: the fold whose switcher lists the courses; grid: the course cards; codes[i]: course i's key prefix
+  function burn(hot, det, grid, codes, ack) {
+    if (!hot.length) return;
+    const items = det ? $$(".fx-switch-item", $("summary", det)) : [], cards = grid ? $$(".fx-course", grid) : [];
+    const lit = new Set();
+    for (const e of hot) {
+      e.tr.classList.add("fx-new");
+      const c0 = e.tr.cells[0]; if (c0 && !$(".fx-flame", c0)) c0.prepend(flame("fx-row-flame"));
+      if (e.btn && !$(".fx-cat-new", e.btn)) e.btn.append(h("span", { class: "fx-cat-new", "data-fx-own": "" }, flame(), "New"));
+      lit.add(e.pane);
+    }
+    for (const i of lit) {
+      const it = items[i], cd = cards.find((c) => +c.dataset.i === i);
+      if (it) { it.classList.add("fx-fire"); it.prepend(flame()); it.addEventListener("click", () => setTimeout(() => ack(codes[i]), 2500), { once: true }); }
+      if (cd) { cd.classList.add("fx-fire"); const code = $(".fx-course-code", cd); if (code) code.append(flame()); }
+    }
+  }
+  function paintDockFire() {
+    const dock = $("#fx-dock"); if (!dock) return;
+    for (const [area, key] of Object.entries(FRESH_PAGE)) {
+      const item = $(`.fx-dock-item[data-key="${key}"]`, dock); if (!item) continue;
+      const on = freshKeys(area).length > 0, tile = $(".fx-dock-tile", item), had = $(".fx-flame", tile);
+      item.classList.toggle("fx-fire", on);
+      if (on && !had) tile.append(flame("fx-dock-flame")); else if (!on && had) had.remove();
+    }
+  }
+
   function loadStats(cb) { const run = (st) => { try { cb(st); } catch (e) { console.warn("[Flex+]", e); } }; try { chrome.storage.local.get({ stats: {} }, (r) => run((r && r.stats) || {})); } catch { run({}); } }
   function saveStats(fn) { try { chrome.storage.local.get({ stats: {} }, (r) => { const old = (r && r.stats) || {}; chrome.storage.local.set({ stats: Object.assign({}, old, fn(old)) }); }); } catch {} }
   const semId = () => { const u = new URLSearchParams(location.search).get("semid"); const s = $("#SemId"); return +(u || (s && s.value) || 0) || 0; };
@@ -1052,6 +1110,16 @@
         if (att.length && att.every(([, v]) => v >= 85)) put("good", "Attendance is safe in every course", "attendance", 5);
         const best = courses.slice().sort((x, y) => y.you - x.you)[0];
         if (best && best.you >= 70) put("good", `${fmt(best.you, 0)}% in ${short(best.name)}`, "marks", 6);
+        loadFresh(() => {
+          const byCourse = (area) => [...new Set(freshKeys(area).map((k) => k.split("|")[0]))];
+          const list = $(".fx-todo-list", todoPanel); if (!list) return;
+          const rows = [];
+          for (const code of byCourse("marks").slice(0, 2)) rows.push(["marks", `New marks in ${nameOf(code)}`]);
+          const att = byCourse("att");
+          if (att.length) rows.push(["attendance", att.length === 1 ? `New attendance in ${nameOf(att[0])}` : `New attendance in ${att.length} courses`]);
+          rows.reverse().forEach(([k, t]) => { if (link(k)) list.prepend(h("a", { class: "fx-todo-row fx-todo-new", href: link(k), "data-tone": "new" }, flame("fx-todo-flame"), h("span", { class: "fx-todo-text", text: t }), icon("chevron", "fx-todo-chev"))); });
+          if (rows.length) { const t = $(".fx-todo-title", todoPanel); if (t) t.textContent = "Needs attention"; $$(".fx-todo-row", list).slice(5).forEach((r) => r.remove()); }
+        });
         items.sort((x, y) => x.rank - y.rank);
         const urgent = items.find((x) => x.tone !== "good");
         todoPanel.append(h("h2", { class: "fx-todo-title", text: urgent ? "Needs attention" : "Going well" }),
@@ -1112,7 +1180,7 @@
         const recs = (table ? rowsOf(table) : []).map((tr) => {
           const m = txt(tr.lastElementChild).toUpperCase().slice(0, 1), d = di >= 0 && tr.cells[di] ? parseDates(txt(tr.cells[di]))[0] : null;
           const hrs = hi >= 0 && tr.cells[hi] ? num(txt(tr.cells[hi])) : 1;
-          return { m, d, hrs: isFinite(hrs) && hrs > 0 ? hrs : 1 };
+          return { m, d, hrs: isFinite(hrs) && hrs > 0 ? hrs : 1, tr, when: di >= 0 && tr.cells[di] ? txt(tr.cells[di]) : txt(tr.cells[0]) };
         });
         const marks = recs.map((r) => r.m);
         return { i, ...splitCourse(title), title, pct, marks, recs, a: marks.filter((m) => m === "A").length, l: marks.filter((m) => m === "L").length };
@@ -1137,7 +1205,8 @@
         }
       });
       const pickLog = foldSwitch(log, portlet, tabs, panes, courses.map((c) => c.code || c.name));
-      const open = (i) => { pickLog(i); openFold(log); };
+      let ackAtt = () => {};
+      const open = (i) => { pickLog(i); openFold(log); const c = courses[i]; if (c) setTimeout(() => ackAtt(c.code || c.name), 2500); };
       // Attendance across the semester: hours attended so far (cumulative) and each week on its own, against the 80% line.
       const all = courses.flatMap((c) => c.recs).filter((r) => r.d && /[PAL]/.test(r.m)).sort((a, b) => a.d - b.d);
       let chart;
@@ -1163,12 +1232,17 @@
       const grid = h("div", { class: "fx-cards", "data-fx-own": "" });
       courses.forEach((c, k) => {
         const dots = h("span", { class: "fx-dots", "aria-label": `${c.marks.length} classes` }, c.marks.map((m) => h("i", { class: "fx-dot-" + ({ P: "p", A: "a", L: "l" }[m] || "x"), title: { P: "Present", A: "Absent", L: "Late" }[m] || m })));
-        grid.append(h("button", { class: "fx-course fx-rise", type: "button", style: { "--i": k }, onclick: () => open(c.i) },
+        grid.append(h("button", { class: "fx-course fx-rise", type: "button", "data-i": c.i, style: { "--i": k }, onclick: () => open(c.i) },
           ring(c.pct, { size: 52, stroke: 5, tone: toneOf(c.pct), mark: 80, label: fmt(c.pct, 0), fs: 14 }),
           h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name, title: c.title }), dots,
             h("span", { class: "fx-course-meta", text: c.a || c.l ? [c.a ? `${c.a} absent` : "", c.l ? `${c.l} late` : ""].filter(Boolean).join(", ") : "No absences" }))));
       });
       chart.after(grid);
+      const lectures = courses.flatMap((c) => c.recs.filter((r) => /[PAL]/.test(r.m)).map((r, n) => ({ k: `${c.code || c.name}|${r.when}|${n}`, tr: r.tr, pane: c.i })));
+      trackFresh("att", semId(), lectures.map((e) => e.k), (fresh, ack) => {
+        ackAtt = ack;
+        burn(lectures.filter((e) => fresh.has(e.k)), log, grid, courses.map((c) => c.code || c.name), ack);
+      });
       for (const pane of panes) for (const tr of $$("tbody tr", pane)) {
         const cell = tr.lastElementChild; if (!cell || cell.dataset.fxDone) continue;
         const v = txt(cell).toUpperCase(); const word = { P: "Present", A: "Absent", L: "Late" }[v];
@@ -1185,8 +1259,10 @@
       if (!portlet) { setSub(head, "No marks for this semester yet."); return; }
       const tabs = $$(".nav-tabs .nav-link", portlet), panes = $$(".tab-content > .tab-pane", portlet);
       const val = (tr, cls) => { const c = $("." + cls, tr); return c ? num(txt(c)) : NaN; };
+      const evals = [];
       const courses = panes.map((pane, i) => {
         const cats = [];
+        const code = splitCourse(txt($("h5", pane))).code || "c" + i;
         for (const cardEl of $$(".card", pane)) {
           const btn = $(".card-header .btn-link", cardEl);
           const name = txt(btn).replace(/\s*[\d.]+\s*\/\s*[\d.]+$|\s*\d+ of \d+ graded$/, "");
@@ -1197,6 +1273,7 @@
             // The class has marks for it and you have none: a missed evaluation.
             if (!isFinite(o) && isFinite(t) && t > 0 && isFinite(a)) { tr.classList.add("fx-missed"); cm++; }
             if (!isFinite(o) || !isFinite(t) || t <= 0) continue;
+            evals.push({ k: `${code}|${name}|${txt(tr.cells[0])}`, tr, btn, pane: i });
             cg++; ro += o; rt += t; if (isFinite(a)) ra += a;
             if (isFinite(w) && w > 0) { ce += (w * o) / t; cp += w; if (isFinite(a)) ca += (w * a) / t; }
           }
@@ -1209,7 +1286,7 @@
         const you = useW ? (100 * sum("ce")) / cp : sum("rt") ? (100 * sum("ro")) / sum("rt") : NaN;
         const cls = useW ? (100 * sum("ca")) / cp : sum("rt") ? (100 * sum("ra")) / sum("rt") : NaN;
         grandTotal(pane, useW ? [cp, sum("ce"), sum("ca")] : [sum("rt"), sum("ro"), sum("ra")], sum("cg"));
-        return { i, ...splitCourse(txt($("h5", pane))), cats, you, cls, useW, earned: sum("ce"), possible: cp, graded: sum("cg"), missed: sum("cm") };
+        return { i, ...splitCourse(txt($("h5", pane))), cats, you, cls, useW, earned: sum("ce"), possible: cp, graded: sum("cg"), missed: sum("cm"), clsEarned: sum("ca") };
       });
       const sid = semId();
       saveStats((old) => (old.marks && old.marks.sid > sid ? {} : { marks: { sid, courses: courses.map((c) => ({ code: c.code, name: c.name, you: c.you, cls: c.cls, graded: c.graded, missed: c.missed,
@@ -1222,9 +1299,28 @@
 
       const all = fold(portlet, "All marks", "Every assessment, course by course");
       const pickAll = foldSwitch(all, portlet, tabs, panes, courses.map((c) => c.code || c.name));
-      const open = (i) => { pickAll(i); openFold(all); };
-      const chart = card("You against the class", legend([["fx-l-ok", "You"], ["fx-l-cls", "Class average"]]),
-        dumbbell(courses.map((c) => ({ label: c.code || c.name, you: c.you, cls: c.cls, graded: c.graded > 0, title: c.name, onclick: () => open(c.i) }))), "fx-glow");
+      let ackMarks = () => {};
+      const open = (i) => { pickAll(i); openFold(all); const c = courses[i]; if (c) setTimeout(() => ackMarks(c.code || c.name), 2500); };
+      // You against the class, in percentages or in marks earned so far (out of the course's 100)
+      const most = Math.max(0, ...courses.filter((c) => c.useW && c.graded).map((c) => c.possible)), step = most > 50 ? 20 : most > 25 ? 10 : 5;
+      const top = Math.max(step, Math.ceil(most / step) * step), ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
+      const draw = (abs) => dumbbell(courses.map((c) => ({
+        label: c.code || c.name, onclick: () => open(c.i),
+        you: abs ? (c.useW ? c.earned : NaN) : c.you, cls: abs ? (c.useW ? c.clsEarned : NaN) : c.cls, graded: c.graded > 0 && (!abs || c.useW),
+        text: abs && c.useW ? `${fmt(c.earned, 1)}/${fmt(c.possible, 1)}` : null,
+        title: abs && c.useW ? `${c.name}: ${fmt(c.earned, 1)} of ${fmt(c.possible, 1)} so far, class ${fmt(c.clsEarned, 1)}` : c.name,
+      })), abs ? { max: top, ticks, val: (v) => fmt(v, 1), diff: (v) => fmt(v, 1) } : {});
+      const dbBox = h("div", { class: "fx-db-box" });
+      const unitBtns = [["pct", "%"], ["abs", "Marks"]].map(([k, t]) => h("button", { type: "button", class: "fx-switch-item", "data-unit": k, text: t, onclick: () => setUnit(k, true) }));
+      const setUnit = (k, keep) => {
+        unitBtns.forEach((b) => { const on = b.dataset.unit === k; b.classList.toggle("fx-on", on); b.setAttribute("aria-pressed", String(on)); });
+        dbBox.replaceChildren(draw(k === "abs"));
+        if (keep) try { chrome.storage.local.set({ marksUnit: k }); } catch {}
+      };
+      const chart = card("You against the class", h("div", { class: "fx-card-tools" }, legend([["fx-l-ok", "You"], ["fx-l-cls", "Class average"]]),
+        h("div", { class: "fx-switch fx-switch-sm", role: "group", "aria-label": "Units" }, unitBtns)), dbBox, "fx-glow");
+      setUnit("pct");
+      try { chrome.storage.local.get({ marksUnit: "pct" }, (r) => { if (r && r.marksUnit === "abs") setUnit("abs"); }); } catch {}
       head.after(chart);
       const grid = h("div", { class: "fx-cards fx-cards-wide", "data-fx-own": "" });
       courses.forEach((c, k) => {
@@ -1232,7 +1328,7 @@
           const you = x.cp ? (100 * x.ce) / x.cp : (100 * x.ro) / x.rt, ref = x.cp ? (100 * x.ca) / x.cp : (100 * x.ra) / x.rt;
           return { name: x.name, w: x.cp || x.rt, pct: you, tone: catTone(x.name), text: x.cp ? `${fmt(x.ce, 1)}/${fmt(x.cp, 1)}` : `${fmt(x.ro, 0)}/${fmt(x.rt, 0)}`, title: `${x.name}: you ${fmt(you, 0)}%, class ${fmt(ref, 0)}%` };
         });
-        grid.append(h("button", { class: "fx-course fx-course-marks fx-rise", type: "button", style: { "--i": k }, onclick: () => open(c.i) },
+        grid.append(h("button", { class: "fx-course fx-course-marks fx-rise", type: "button", "data-i": c.i, style: { "--i": k }, onclick: () => open(c.i) },
           h("span", { class: "fx-course-top" }, ring(c.you, { size: 48, stroke: 5, tone: c.graded ? (c.you >= c.cls ? "ok" : "mid") : "none", label: c.graded ? fmt(c.you, 0) : "–", fs: 13 }),
             h("span", { class: "fx-course-text" }, h("span", { class: "fx-course-code", text: c.code }), h("span", { class: "fx-course-name", text: c.name }),
               h("span", { class: "fx-course-meta", text: c.graded ? (c.useW ? `${fmt(c.earned, 1)} / ${fmt(c.possible, 1)}` : "") : "Nothing graded yet" }))),
@@ -1240,6 +1336,10 @@
           parts.length ? h("span", { class: "fx-parts" }, parts.map((p) => h("span", { class: `fx-part fx-tone-${p.tone}`, title: p.title }, h("i"), h("span", { class: "fx-part-name", text: p.name }), h("span", { class: "fx-part-val", text: p.text })))) : null));
       });
       chart.after(grid);
+      trackFresh("marks", sid, evals.map((e) => e.k), (fresh, ack) => {
+        ackMarks = ack;
+        burn(evals.filter((e) => fresh.has(e.k)), all, grid, courses.map((c) => c.code || c.name), ack);
+      });
       $$("td.ObtMarks, td.GrandTotal, td.AverageMarks, td.MinMarks, td.MaxMarks, td.weightage, td.StdDev, td[class*='totalCol']", portlet).forEach((td) => td.classList.add("fx-num"));
     },
 

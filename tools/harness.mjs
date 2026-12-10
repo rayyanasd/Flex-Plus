@@ -134,6 +134,41 @@ if (plan === "all" || plan === "desktop") {
     await shot(`df-${k}`, true);
   }
 }
+// FX "fresh": forget a few graded evaluations and lectures, then show how new items light up (dock, Home, Marks, Attendance).
+const editStore = async (fnSrc) => {
+  const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId;
+  const s = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId;
+  await sleep(500);
+  await send("Runtime.evaluate", { expression: `new Promise(r => chrome.storage.local.get(null, (st) => chrome.storage.local.set((${fnSrc})(st), r)))`, awaitPromise: true }, s);
+  await send("Target.closeTarget", { targetId: t });
+};
+const clip = async (name, x, y, w, h) => {
+  const r = await S("Page.captureScreenshot", { format: "png", clip: { x, y, width: w, height: h, scale: 2 } });
+  writeFileSync(join(outDir, name + ".png"), Buffer.from(r.result.data, "base64"));
+};
+if (plan === "fresh") {
+  await vp(1440, 900);
+  await editStore(`(st) => { const f = st.fresh || {}; const drop = (a, re, n) => { if (!a) return; const hit = a.seen.filter((k) => re.test(k)).slice(-n); a.seen = a.seen.filter((k) => !hit.includes(k)); }; drop(f.marks, /^CS1005\|Quiz/, 1); drop(f.marks, /^CS1005\|Sessional/, 1); drop(f.marks, /^MT1004\|/, 1); drop(f.att, /^CS1005\|/, 2); drop(f.att, /^MT1004\|/, 1); return { fresh: f }; }`);
+  await go(BASE + PAGES.marks, 2600);
+  log.push("fresh marks: " + await ev(`document.querySelectorAll('tr.fx-new').length + ' rows, dock fire ' + !!document.querySelector('#fx-dock .fx-fire')`));
+  await shot("f-marks", true);
+  await go(BASE + PAGES.attendance, 2600);
+  log.push("fresh att: " + await ev(`document.querySelectorAll('tr.fx-new').length + ' rows'`));
+  await shot("f-attendance", true);
+  await go(BASE + PAGES.home, 2600);
+  if (process.env.FX_DEBUG) log.push("fresh store: " + await (async () => { const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId; const s2 = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId; await sleep(400); const r = await send("Runtime.evaluate", { expression: `new Promise(r => chrome.storage.local.get(null, (st) => r(JSON.stringify({ m: st.fresh.marks.fresh, a: st.fresh.att.fresh, codes: st.stats.marks.courses.map(c => c.code + ':' + c.name.slice(0, 12)) }))))`, awaitPromise: true, returnByValue: true }, s2); await send("Target.closeTarget", { targetId: t }); return r.result?.result?.value; })());
+  await shot("f-home");
+  const dock = JSON.parse(await ev(`JSON.stringify(document.getElementById('fx-dock').getBoundingClientRect())`));
+  for (let i = 0; i < 12; i++) { await clip(`f-dock-${String(i).padStart(2, "0")}`, dock.x - 20, dock.y - 40, dock.width + 40, dock.height + 60); await sleep(90); }
+  await go(BASE + PAGES.marks, 2600);
+  await ev(`(() => { const b = document.querySelector('summary .fx-switch-item.fx-fire') || document.querySelector('summary .fx-switch-item'); b.click(); setTimeout(() => { document.querySelectorAll('.tab-pane.active #accordion .collapse').forEach((c) => c.classList.add('show')); document.querySelectorAll('.tab-pane.active #accordion .btn-link').forEach((x) => x.classList.remove('collapsed')); (document.querySelector('.tab-pane.active tr.fx-new') || document.querySelector('details.fx-fold')).scrollIntoView({ block: 'center' }); }, 400); return 1; })()`);
+  await sleep(1100); await shot("f-marks-open");
+  await ev(`(() => { const b = document.querySelector('.fx-card .fx-switch-item[data-unit=abs]'); b.click(); window.scrollTo(0, 0); return 1; })()`);
+  await sleep(1500); await shot("f-marks-abs");
+  await go(BASE + PAGES.attendance, 2600);
+  await ev(`(() => { const b = document.querySelector('summary .fx-switch-item.fx-fire') || document.querySelector('summary .fx-switch-item'); b.click(); setTimeout(() => (document.querySelector('.tab-pane.active tr.fx-new') || document.querySelector('details.fx-fold')).scrollIntoView({ block: 'center' }), 300); return 1; })()`);
+  await sleep(900); await shot("f-att-open");
+}
 if (plan === "probe") {
   // FX_ONLY=<page> FX_PROBE=<js> [FX_W=390 FX_H=844]: run the expression, log its value, then take a full screenshot.
   const w = +(process.env.FX_W || 1440), hgt = +(process.env.FX_H || 900);
