@@ -104,7 +104,7 @@ html.fx .fx-course-name { font-size: var(--text-sm); font-weight: 500; white-spa
 html.fx .fx-course-meta { font-size: var(--text-xs); color: var(--text-secondary); }
 html.fx .fx-dots { display: flex; flex-wrap: wrap; gap: 3px; margin: 3px 0 1px; }
 html.fx .fx-dots i { width: 7px; height: 7px; border-radius: 2px; background: var(--border-hover); }
-html.fx .fx-dots .fx-dot-p { background: color-mix(in oklab, var(--success) 75%, transparent); }
+html.fx .fx-dots .fx-dot-p { background: var(--success); }
 html.fx .fx-dots .fx-dot-a { background: var(--danger); }
 html.fx .fx-dots .fx-dot-l { background: var(--warning); }
 

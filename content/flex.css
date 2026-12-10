@@ -36,7 +36,7 @@ html.fx[data-fx-theme="light"] {
   --foreground: #161616; --text-secondary: #5a5a5a; --text-muted: #6e6e6e;
   --border: #e6e6e4; --border-subtle: #efefee; --border-strong: #dadad8; --border-hover: #c8c8c6;
   --accent: #1f6fe8; --accent-hover: #185fd0; --accent-text: #1a5fcc; --accent-foreground: #ffffff;
-  --success: #188a44; --warning: #a96a06; --danger: #d23b3b;
+  --success: #16a34a; --warning: #f59e0b; --danger: #e5383b;
   --scrim: rgba(20, 20, 20, .28);
   --shadow-floating: 0 12px 28px -10px rgba(0, 0, 0, .18), 0 2px 6px -1px rgba(0, 0, 0, .06);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, .04);

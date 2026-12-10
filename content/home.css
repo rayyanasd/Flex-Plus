@@ -302,3 +302,15 @@ html.fx tr.fx-missed > td.ObtMarks { color: var(--tone-low) !important; font-wei
 @media (prefers-reduced-motion: reduce) {
   html.fx .fx-hero-panel, html.fx .fx-hp-track i, html.fx .fx-todo-panel, html.fx .fx-banner-aside, html.fx .fx-flame path, html.fx .fx-dock-item.fx-fire .fx-dock-face, html.fx .fx-course.fx-fire { animation: none; }
 }
+
+/* ---------------------------------------------------------------- Light: tones stay vivid on marks and bars; text uses the deeper ink so it stays readable */
+html.fx[data-fx-theme="light"] {
+  --tone-good-bg: #d7f5e1; --tone-good-ink: #0f7a3a; --tone-mid-bg: #fdeec3; --tone-mid-ink: #8a5a00; --tone-low-bg: #fde0e0; --tone-low-ink: #b4181c;
+}
+html.fx[data-fx-theme="light"] .m--font-success, html.fx[data-fx-theme="light"] .text-success { color: var(--tone-good-ink) !important; }
+html.fx[data-fx-theme="light"] .m--font-warning, html.fx[data-fx-theme="light"] .text-warning,
+html.fx[data-fx-theme="light"] .fx-db-val small.down { color: var(--tone-mid-ink) !important; }
+html.fx[data-fx-theme="light"] .m--font-danger, html.fx[data-fx-theme="light"] .text-danger,
+html.fx[data-fx-theme="light"] .fx-g.fail, html.fx[data-fx-theme="light"] .fx-tile-g.fail,
+html.fx[data-fx-theme="light"] tr.fx-missed > td.ObtMarks { color: var(--tone-low-ink) !important; }
+html.fx[data-fx-theme="light"] .fx-ring-track { stroke: #ebebea; }
