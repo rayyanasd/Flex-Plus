@@ -1,4 +1,5 @@
-// Render icons/16,32,48,128.png from one SVG with headless Chrome (transparent background).
+// Render icons/16,32,48,128.png and icons/logo.svg with headless Chrome (transparent background).
+// CHROME=<path> overrides the browser location.
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
@@ -7,13 +8,22 @@ import { fileURLToPath } from "node:url";
 
 const out = join(resolve(dirname(fileURLToPath(import.meta.url)), ".."), "icons");
 mkdirSync(out, { recursive: true });
-const svg = (s) => `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 128 128">
-<rect x="4" y="4" width="120" height="120" rx="30" fill="#2f62ea"/>
-<rect x="4.5" y="4.5" width="119" height="119" rx="29.5" fill="none" stroke="#ffffff" stroke-opacity=".14"/>
-<path d="M38 34h40M38 34v62M38 64h30" fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M92 70v26M79 83h26" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round"/></svg>`;
+// The mark: an F whose middle arm runs through the stem, so the letter carries its own plus.
+// Square cuts, off-white on a graphite tile. 16 and 32 use a pixel-snapped cut of the same shape.
+const TILE = `<defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262626"/><stop offset="1" stop-color="#0b0b0b"/></linearGradient></defs>`;
+const GLYPH = {
+  big: "M50 30h48v20H70v12h20v20H70v18H50V82H30V62h20z",          // 48, 128 (and logo.svg)
+  small: "M48 32h48v16H64v16h24v16H64v24H48V80H32V64h16z",          // 16, 32: edges on the 8-unit grid
+};
+export const svg = (s, cut = s <= 32 ? "small" : "big") => `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 128 128">${TILE}
+<rect x="${s <= 16 ? 0 : 4}" y="${s <= 16 ? 0 : 4}" width="${s <= 16 ? 128 : 120}" height="${s <= 16 ? 128 : 120}" rx="${s <= 16 ? 28 : 30}" fill="url(#t)"/>
+<rect x="${s <= 16 ? .5 : 4.5}" y="${s <= 16 ? .5 : 4.5}" width="${s <= 16 ? 127 : 119}" height="${s <= 16 ? 127 : 119}" rx="${s <= 16 ? 27.5 : 29.5}" fill="none" stroke="#fff" stroke-opacity=".12"/>
+<path d="${GLYPH[cut]}" fill="#f3f1ec"/></svg>`;
+writeFileSync(join(out, "logo.svg"), svg(128));
+if (process.argv.includes("--svg-only")) process.exit(0);
+const CHROME = process.env.CHROME || (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "google-chrome");
 const port = 9700 + Math.floor(Math.random() * 200);
-const p = spawn("C:/Program Files/Google/Chrome/Application/chrome.exe", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${join(tmpdir(), "fx-icons-" + port)}`, "about:blank"], { stdio: "ignore" });
+const p = spawn(CHROME, ["--headless=new", "--no-sandbox", `--remote-debugging-port=${port}`, `--user-data-dir=${join(tmpdir(), "fx-icons-" + port)}`, "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let j; for (let i = 0; i < 60; i++) { try { j = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json(); break; } catch { await sleep(200); } }
 const ws = new WebSocket(j.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));

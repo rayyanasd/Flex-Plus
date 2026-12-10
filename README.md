@@ -1,3 +1,5 @@
+<img src="icons/logo.svg" width="64" height="64" alt="Flex+">
+
 # Flex+
 
 A redesign of the FAST-NU Flex student portal (flexstudent.nu.edu.pk) in the APE design language. Works for every student: it reads values from the page structure, never from one student's data.
@@ -46,4 +48,4 @@ The extension hides and restyles the old layout but leaves every portal form, ta
 
 - `tools/build_assets.py` regenerates `content/assets.css` (embedded fonts, including Barlow Condensed under the SIL Open Font License, and gradient images from `C:\Graphic Background`).
 - `tools/harness.mjs <outDir> [all|desktop|interact|light|mobile|toggle|probe]` loads the extension in headless Chrome and serves the portal from pages saved in `C:\Flex+\html`, blocking every other host. `FX_PHOTO=<jpg>` serves a stand-in profile photo.
-- `tools/icons.mjs` renders the icons.
+- `tools/icons.mjs` renders the icons and `icons/logo.svg` from one shape: an F whose middle arm runs through the stem as a plus, off-white on a graphite tile. 16 and 32 px use a pixel-snapped cut. Set `CHROME=<path>` if Chrome is not in the default place.
