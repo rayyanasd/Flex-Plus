@@ -284,12 +284,15 @@ if (plan === "v113") {
   await go(BASE + PAGES.marks, 2600);
   await go(BASE + PAGES.marks + "#gpa", 3000); await shot("g-gpa", true);
   const hero = () => ev(`document.querySelector('.fx-gpa-hero').innerText.replace(/\\n/g, ' / ')`);
-  const cards = () => ev(`[...document.querySelectorAll('.fx-gcard')].map(c => c.querySelector('.fx-course-code').textContent + ' ' + c.querySelector('.fx-gc-letter').textContent + ' ' + c.querySelector('.fx-gc-stat').textContent + ' «' + c.querySelector('.fx-gc-line').textContent + '»').join('\\n')`);
+  const cards = () => ev(`[...document.querySelectorAll('.fx-gl-row')].map(c => c.querySelector('.fx-gl-code').textContent + ' ' + c.querySelector('.fx-gs-letter').textContent + (c.classList.contains('fx-gl-pinned') ? '*' : '') + ' ' + c.querySelector('.fx-gl-pct').textContent + ' ' + c.querySelector('.fx-gl-cr').textContent + 'cr «' + c.querySelector('.fx-gl-line').textContent + '»').join('\\n')`);
   log.push("hero: " + await hero()); log.push(await cards());
   const setIn = (sel, v) => ev(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.value = ${JSON.stringify(String(v))}; i.dispatchEvent(new Event('change')); return 1; })()`);
-  await ev(`document.querySelectorAll('.fx-gcard')[1].querySelector('.fx-rung[data-g="A-"]').click()`); await sleep(400);
-  await ev(`document.querySelectorAll('.fx-gcard')[4].querySelector('.fx-rung[data-g="D"]').click()`); await sleep(400);
-  await ev(`document.querySelectorAll('.fx-gcard')[2].querySelector('.fx-gc-adj').click()`); await sleep(300);
+  // Plan: one grade up on the 2nd course, one up then back to projected on the 3rd, two up on the 5th, and open Adjust on the 3rd.
+  const stepG = (i, dir) => ev(`document.querySelectorAll('.fx-gl-row')[${i}].querySelectorAll('.fx-gs-btn')[${dir > 0 ? 1 : 0}].click()`);
+  await stepG(1, 1); await sleep(300);
+  await stepG(2, 1); await sleep(300); await stepG(2, -1); await sleep(300);
+  await stepG(4, 1); await sleep(300); await stepG(4, 1); await sleep(300);
+  await ev(`document.querySelectorAll('.fx-gl-row')[2].querySelector('.fx-gl-more').click()`); await sleep(300);
   await setIn('input[aria-label="Target CGPA"]', 2.6); await sleep(400);
   log.push("after plans: " + await hero()); log.push(await cards());
   await shot("g-gpa-plan", true);

@@ -133,6 +133,9 @@
   try {
     const go = (s) => {
       DB = s || {};
+      // Changes made in a tab whose Flex+ had been updated underneath it were parked in the page; keep them now.
+      try { const pend = JSON.parse(localStorage.getItem("fxPending") || "null"); localStorage.removeItem("fxPending");
+        if (pend && typeof pend === "object") { const keep = Object.fromEntries(Object.entries(pend).filter(([k]) => PARK.includes(k))); Object.assign(DB, keep); chrome.storage.local.set(keep); } } catch {}
       settings = Object.assign(settings, Object.fromEntries(Object.keys(settings).map((k) => [k, k in DB ? DB[k] : settings[k]])));
       if (!settings.enabled || !isPortalShell()) { bail(); return; }
       root.classList.add("fx"); applyTheme();
@@ -847,8 +850,20 @@
      Every page type writes only its own key, so two open tabs can't overwrite each other's numbers. */
   const M = self.FxModel;
   let DB = {};                         // whole chrome.storage.local, read once per page
+  const PARK = ["fxGpa", "fxCompare"];  // what a tab left behind by an update may park in the page (no marks, no names)
+  let reloading = false;
   const alive = () => { try { return !!chrome.runtime.id; } catch { return false; } }; // false once Flex+ has been reloaded under this page
-  const dbSet = (patch) => { Object.assign(DB, patch); try { chrome.storage.local.set(patch); } catch {} };
+  const dbSet = (patch) => {
+    Object.assign(DB, patch);
+    if (alive()) { try { chrome.storage.local.set(patch); } catch {} return; }
+    // Flex+ was updated or reloaded while this tab stayed open, so extension storage is gone for this copy of the
+    // script. Your own choices (GPA what-ifs, comparison) are parked in the page and saved by the next load, which a
+    // read-only page starts at once.
+    const keep = Object.fromEntries(Object.entries(patch).filter(([k]) => PARK.includes(k)));
+    if (!Object.keys(keep).length) return;
+    try { localStorage.setItem("fxPending", JSON.stringify(Object.assign(JSON.parse(localStorage.getItem("fxPending") || "{}"), keep))); } catch {}
+    if (!reloading && SAFE.test(location.pathname)) { reloading = true; setTimeout(() => location.reload(), 600); }
+  };
   const dbDel = (keys) => { keys.forEach((k) => delete DB[k]); try { chrome.storage.local.remove(keys); } catch {} };
   const acctId = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   let me = "";                          // id of the account signed in now
@@ -1309,48 +1324,60 @@
     };
 
     // Hero: EGPA, the CGPA it leads to, and a target.
-    const big = h("b", { class: "fx-gh-num" }), cgNow = h("span"), cgAfter = h("b"), cgDelta = h("span", { class: "fx-gh-delta" }), credits = h("span", { class: "fx-gh-sub" });
+    const big = h("b", { class: "fx-gh-num" }), cgNow = h("b"), cgAfter = h("b", { class: "fx-gh-num2" }), cgDelta = h("span", { class: "fx-gh-delta" }), credits = h("span", { class: "fx-gh-sub" });
     const tIn = h("input", { type: "number", inputmode: "decimal", min: 0, max: 4, step: 0.05, "aria-label": "Target CGPA" });
-    const tSay = h("p", { class: "fx-gh-say" });
+    const tSay = h("span", { class: "fx-gh-sub fx-gh-say" });
     const stepT = (d) => { const v = Math.round(((parseFloat(tIn.value) || 0) + d) * 100) / 100; tIn.value = clamp(v, 0, 4).toFixed(2); const g = G(); g.target = clamp(v, 0, 4); save(g); };
     tIn.addEventListener("change", () => { const v = parseFloat(tIn.value); const g = G(); g.target = isFinite(v) ? clamp(v, 0, 4) : undefined; save(g); });
+    // Three figures in a row, each the same shape: label, number, one line under it.
     const hero = h("section", { class: "fx-card fx-gpa-hero fx-rise", "data-fx-own": "" },
-      h("div", { class: "fx-card-head" }, h("div", { class: "fx-card-title", text: "Estimated GPA" }), h("div", { class: "fx-card-meta" }, credits)),
       h("div", { class: "fx-card-body fx-gh-body" },
-        h("div", { class: "fx-gh-main" }, big,
-          h("div", { class: "fx-gh-cg" }, h("span", { text: "CGPA" }), cgNow, h("i", { "aria-hidden": "true", text: "→" }), cgAfter, cgDelta)),
-        h("div", { class: "fx-gh-aim" },
-          h("span", { class: "fx-gh-label", text: "Aim for a CGPA of" }),
-          h("div", { class: "fx-gh-step" }, h("button", { type: "button", "aria-label": "Lower target", text: "−", onclick: () => stepT(-0.05) }), tIn, h("button", { type: "button", "aria-label": "Raise target", text: "+", onclick: () => stepT(0.05) })),
+        h("div", { class: "fx-gh-col fx-gh-main" }, h("span", { class: "fx-gh-label", text: "Estimated GPA" }), big, credits),
+        h("div", { class: "fx-gh-col" }, h("span", { class: "fx-gh-label", text: "CGPA after this semester" }),
+          h("div", { class: "fx-gh-fig" }, cgAfter, cgDelta), h("span", { class: "fx-gh-sub" }, h("span", { text: "Now " }), cgNow)),
+        h("div", { class: "fx-gh-col fx-gh-aim" }, h("span", { class: "fx-gh-label", text: "Goal CGPA" }),
+          h("div", { class: "fx-gh-step" }, h("button", { type: "button", "aria-label": "Lower goal", text: "−", onclick: () => stepT(-0.05) }), tIn, h("button", { type: "button", "aria-label": "Raise goal", text: "+", onclick: () => stepT(0.05) })),
           tSay)));
 
-    // Course cards
-    const grid = h("div", { class: "fx-gpa-grid" });
+    // Courses: one list, one row per course, read like a GPA calculator (course, credits, where it stands, grade).
+    const list = h("div", { class: "fx-gl", role: "list" });
     const cells = new Map();
+    const headRow = h("div", { class: "fx-gl-head", "aria-hidden": "true" }, h("span", { text: "Course" }), h("span", { text: "Projected" }), h("span", { class: "fx-gl-r", text: "Cr" }), h("span", { class: "fx-gl-c", text: "Grade" }), h("span"));
     gpaRows().forEach((r, i) => {
-      const letter = h("b", { class: "fx-gc-letter" }), pts = h("span", { class: "fx-gc-pts" });
-      const rungs = LADDER.map((g) => h("button", { type: "button", class: "fx-rung", "data-g": g, text: g, onclick: () => { const cur = (G().courses[r.code] || {}).grade; edit(r.code, { grade: cur === g ? undefined : g }); } }));
-      const bar = h("div", { class: "fx-gc-bar" }, h("i", { class: "fx-gc-got" }), h("i", { class: "fx-gc-proj" }), h("u", { class: "fx-gc-cut" }));
-      const line = h("p", { class: "fx-gc-line" }), stat = h("span", { class: "fx-gc-stat" });
+      const pct = h("b", { class: "fx-gl-pct" }), crEl = h("span", { class: "fx-gl-cr" }), line = h("span", { class: "fx-gl-line" });
+      const bar = h("div", { class: "fx-gl-bar" }, h("i", { class: "fx-gc-got" }), h("i", { class: "fx-gc-proj" }), h("u", { class: "fx-gc-cut" }));
+      // Grade stepper: shows where the course is headed; the arrows plan a grade, the dot puts it back.
+      const letter = h("b", { class: "fx-gs-letter" }), pts = h("span", { class: "fx-gs-pts" });
+      const step = (d) => { const c = cells.get(r.code); const cur = c.shown; const opts = c.ladder; const k = opts.indexOf(cur); const nx = k < 0 ? (opts.includes("B") ? "B" : opts[opts.length >> 1]) : opts[clamp(k + d, 0, opts.length - 1)];
+        if (!nx || nx === cur) return; edit(r.code, { grade: nx === c.auto ? undefined : nx }); };
+      const down = h("button", { type: "button", class: "fx-gs-btn", "aria-label": `Plan a lower grade for ${r.code}`, onclick: () => step(-1) }, icon("chevron"));
+      const up = h("button", { type: "button", class: "fx-gs-btn", "aria-label": `Plan a higher grade for ${r.code}`, onclick: () => step(1) }, icon("chevron"));
+      const undo = h("button", { type: "button", class: "fx-gs-undo", title: "Back to the projected grade", "aria-label": `Clear the planned grade for ${r.code}`, onclick: () => edit(r.code, { grade: undefined }) }, icon("close"));
+      const stepper = h("div", { class: "fx-gs", role: "group", "aria-label": `Grade for ${r.code}` }, down, h("span", { class: "fx-gs-val", "aria-live": "polite" }, letter, pts), up);
       const mca = chip("Class avg", r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 0) : "–", (v) => edit(r.code, { mca: v }), { unit: "%", aria: `Class average for ${r.code}` });
-      const adjust = h("div", { class: "fx-gc-adjust", hidden: "" }, h("div", { class: "fx-gchips" },
+      const adjust = h("div", { class: "fx-gl-adjust", hidden: "" }, h("div", { class: "fx-gchips" },
         toggle([["relative", "Relative"], ["absolute", "Absolute"]], r.scheme, (v) => edit(r.code, { scheme: v }), `Grading for ${r.code}`),
         chip("On the rest", r.edited.exp, isFinite(r.you) ? fmt(r.you, 0) : "–", (v) => edit(r.code, { exp: v }), { unit: "%", aria: `Expected percent on the rest of ${r.code}` }),
         mca,
         chip("Scale", r.edited.scale, "0", (v) => edit(r.code, { scale: v || undefined }), { min: -50, max: 50, unit: "pts", aria: `Scaling for ${r.code}` }),
         chip("Credits", r.edited.cr, String(r.cr), (v) => edit(r.code, { cr: v }), { max: 6, step: 1 }),
         toggle([["on", "Counted"], ["off", "Left out"]], r.include ? "on" : "off", (v) => edit(r.code, { include: v === "on" }), `Count ${r.code}`)));
-      const adjBtn = h("button", { type: "button", class: "fx-gc-adj", "aria-expanded": "false", onclick: () => { const open = adjust.hidden; adjust.hidden = !open; adjBtn.setAttribute("aria-expanded", String(open)); } }, icon("settings"), h("span", { text: "Adjust" }));
-      const meta = h("span", { class: "fx-gc-meta" });
-      const el = h("section", { class: "fx-card fx-gcard fx-rise", style: { "--i": i }, "data-fx-own": "" },
-        h("div", { class: "fx-card-head" }, h("div", { class: "fx-card-title fx-gc-name", text: r.name, title: r.name }), h("div", { class: "fx-card-meta" }, h("span", { class: "fx-course-code", text: r.code }))),
-        h("div", { class: "fx-card-body fx-gc-body" },
-          h("div", { class: "fx-gc-top" }, h("div", { class: "fx-gc-grade" }, letter, pts), h("div", { class: "fx-gc-id" }, stat, meta)),
-          h("div", { class: "fx-ladder", role: "group", "aria-label": `Plan a grade for ${r.code}` }, rungs),
-          bar, h("div", { class: "fx-gc-foot" }, line, adjBtn), adjust));
-      cells.set(r.code, { el, letter, pts, rungs, bar, line, stat, meta, mca });
-      grid.append(el);
+      const more = h("button", { type: "button", class: "fx-gl-more", "aria-expanded": "false", "aria-label": `Adjust ${r.code}`, title: "Adjust",
+        onclick: () => { const open = adjust.hidden; adjust.hidden = !open; more.setAttribute("aria-expanded", String(open)); el.classList.toggle("fx-gl-open", open); } }, icon("settings"));
+      const el = h("div", { class: "fx-gl-row", role: "listitem", style: { "--i": i } },
+        h("div", { class: "fx-gl-main" },
+          h("div", { class: "fx-gl-course" }, h("span", { class: "fx-gl-name", text: r.name, title: r.name }), h("span", { class: "fx-gl-sub" }, h("span", { class: "fx-gl-code", text: r.code }), line)),
+          h("div", { class: "fx-gl-now" }, bar, pct),
+          crEl,
+          h("div", { class: "fx-gl-grade" }, stepper, undo),
+          more),
+        adjust);
+      cells.set(r.code, { el, letter, pts, bar, line, pct, crEl, down, up, undo, mca, shown: null, auto: null, ladder: LADDER });
+      list.append(el);
     });
+    const grid = h("section", { class: "fx-card fx-gpa-list fx-rise", style: { "--i": 1 }, "data-fx-own": "" },
+      h("div", { class: "fx-card-head" }, h("div", { class: "fx-card-title", text: "This semester" }), h("div", { class: "fx-card-meta" }, h("span", { class: "fx-gl-hint", text: "Use the arrows to plan a grade" }))),
+      h("div", { class: "fx-card-body fx-gl-body" }, headRow, list));
 
     // Assumptions: FAST's policy unless you say otherwise.
     const O = gpaOpts(), past = G().past || {}, st = DB.stats || {};
@@ -1380,39 +1407,34 @@
         const c = cells.get(r.code); if (!c) continue;
         const pc = byCode.get(r.code), gr = pc && pc.grade, has = isFinite(r.pct);
         const auto = has ? M.grade(r.pct, r.scheme, r.mca, r.opts) : null, pinned = r.grade;
-        c.el.classList.toggle("fx-gc-off", !r.include);
-        c.el.classList.toggle("fx-gc-pinned", !!pinned);
+        c.el.classList.toggle("fx-gl-off", !r.include);
+        c.el.classList.toggle("fx-gl-pinned", !!pinned);
         c.letter.textContent = gr || "–"; c.pts.textContent = gr ? fmt(M.POINTS[gr], 2) : "";
-        c.meta.textContent = `${fmt(r.cr, 0)} cr · ${r.scheme === "relative" ? "Relative" : "Absolute"}${r.replaces ? ` · replaces ${r.replaces.grade}` : ""}`;
-        // Ladder: what you're headed for, what you picked, and what's still possible.
-        const left = r.weighted ? Math.max(0, 100 - r.done) : 100, earned = r.weighted && isFinite(r.earned) ? r.earned : 0;
-        const lo = r.weighted ? earned + (r.scale || 0) : 0, hi = r.weighted ? earned + left + (r.scale || 0) : 100;
-        const gLo = M.grade(lo, r.scheme, r.mca, r.opts), gHi = M.grade(hi, r.scheme, r.mca, r.opts);
-        const iLo = LADDER.indexOf(gLo), iHi = LADDER.indexOf(gHi);
+        c.crEl.textContent = fmt(r.cr, 0);
+        c.crEl.title = `${fmt(r.cr, 0)} credit${r.cr === 1 ? "" : "s"} · ${r.scheme === "relative" ? "relative" : "absolute"} grading${r.replaces ? ` · replaces your ${r.replaces.grade}` : ""}`;
+        // The grades this course's table has, so the arrows never land on one that can't happen.
         const table = M.tableFor(r.scheme, r.mca, r.opts);
-        c.rungs.forEach((b, k) => {
-          const g = b.dataset.g, there = g === "F" || g in table;
-          b.disabled = !there;
-          b.classList.toggle("is-auto", g === auto);
-          b.classList.toggle("is-pin", g === pinned);
-          b.classList.toggle("is-out", there && r.weighted && (k < iLo || k > iHi));
-          b.title = !there ? `${g} is squeezed out of this course's table` : g === "F" ? "F" : `${g} from ${table[g]}%`;
-        });
+        c.ladder = LADDER.filter((g) => g === "F" || g in table);
+        c.auto = auto; c.shown = gr || pinned || auto || null;
+        const k = c.ladder.indexOf(c.shown);
+        c.down.disabled = !c.shown || k <= 0; c.up.disabled = k < 0 ? !c.ladder.length : k >= c.ladder.length - 1;
+        if (!c.shown) { c.up.disabled = false; c.down.disabled = true; }
+        c.undo.hidden = !pinned;
         // Bar: marks secured, where you're projected to end, and the line the planned or next grade needs.
-        const target = pinned || (auto && LADDER[LADDER.indexOf(auto) + 1]) || null, cut = target ? gradeCut(r, target) + (r.scale || 0) : NaN;
+        const left = r.weighted ? Math.max(0, 100 - r.done) : 100, earned = r.weighted && isFinite(r.earned) ? r.earned : 0;
+        const target = pinned || (auto && c.ladder[c.ladder.indexOf(auto) + 1]) || null, cut = target ? gradeCut(r, target) + (r.scale || 0) : NaN;
         $(".fx-gc-got", c.bar).style.width = (r.weighted ? clamp(earned) : 0) + "%";
         $(".fx-gc-proj", c.bar).style.width = (has ? clamp(r.pct - (r.scale || 0)) : 0) + "%";
-        const cu = $(".fx-gc-cut", c.bar); cu.hidden = !isFinite(cut) || cut > 100; cu.style.left = clamp(cut) + "%";
-        c.stat.textContent = has ? `${fmt(r.pct, 0)}%` : "–";
-        c.stat.title = r.weighted ? `${fmt(earned, 1)} of ${fmt(r.done, 0)} marks so far` : "";
+        const cu = $(".fx-gc-cut", c.bar); cu.hidden = !isFinite(cut) || cut > 100; cu.style.left = clamp(cut) + "%"; cu.title = target ? `${target} from ${fmt(cut, 0)}%` : "";
+        c.pct.textContent = has ? `${fmt(r.pct, 0)}%` : "–";
+        c.bar.title = r.weighted ? `${fmt(earned, 1)} of ${fmt(r.done, 0)} marks so far` : "";
         const nd = target ? gradeNeed(r, target) : null;
         let say = "";
-        if (!has) say = "Nothing graded yet. Tap a grade to plan for it.";
-        else if (!r.weighted) say = pinned ? `Planning for ${pinned}.` : `Headed for ${auto}.`;
-        else if (nd && pinned) say = nd.need <= 0 ? `${pinned} is already secured.` : nd.need > 100 ? `${pinned} is out of reach: it needs ${fmt(nd.need, 0)}% on the last ${fmt(nd.left, 0)} marks.` : `${pinned} needs ${fmt(nd.need, 0)}% on the last ${fmt(nd.left, 0)} marks.`;
-        else if (nd && target && nd.need <= 100 && nd.left > 0.5) say = `${fmt(Math.max(0, nd.need), 0)}% on the last ${fmt(nd.left, 0)} marks lifts this to ${target}.`;
-        else if (r.done >= 99.5) say = "Every mark is in.";
-        else say = `Headed for ${auto}.`;
+        if (!has) say = "Nothing graded yet";
+        else if (!r.weighted) say = pinned ? `Planning ${pinned}` : "";
+        else if (nd && pinned) say = nd.need <= 0 ? `${pinned} is secured` : nd.need > 100 ? `${pinned} is out of reach (needs ${fmt(nd.need, 0)}% of the last ${fmt(nd.left, 0)})` : `${pinned} needs ${fmt(nd.need, 0)}% of the last ${fmt(nd.left, 0)} marks`;
+        else if (nd && target && nd.need <= 100 && nd.left > 0.5) say = `${target} at ${fmt(Math.max(0, nd.need), 0)}% of the last ${fmt(nd.left, 0)} marks`;
+        else if (r.done >= 99.5) say = "Every mark is in";
         c.line.textContent = say;
         c.line.classList.toggle("fx-gc-warn", !!(nd && pinned && nd.need > 100));
         c.mca.hidden = r.scheme !== "relative"; $("input", c.mca).placeholder = isFinite(r.cls) ? fmt(r.cls, 0) : "–";
