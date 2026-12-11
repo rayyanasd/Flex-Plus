@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Flex+",
   "short_name": "Flex+",
-  "version": "1.15.2",
+  "version": "1.16.0",
   "description": "A calmer, faster Flex student portal. Runs only on flexstudent.nu.edu.pk, and keeps everything on your device.",
   "icons": {
     "16": "icons/16.png",
@@ -19,8 +19,12 @@
     }
   },
   "permissions": [
-    "storage"
+    "storage",
+    "nativeMessaging"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
     {
       "matches": [
@@ -55,6 +59,6 @@
     }
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
   }
 }

@@ -53,6 +53,7 @@
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     settings: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
     left: '<path d="m15 6-6 6 6 6"/>',
+    close: '<path d="M6 6l12 12M18 6 6 18"/>',
     minus: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
     bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
     up: '<path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
@@ -206,7 +207,7 @@
     if (location.hash === "#gpa") openGpa(false);
     prerenderLinks();
     watchNav();
-    later(() => checkUpdate());
+    later(() => { sayUpdated(); checkUpdate(); });
     setTimeout(() => addingCheck(user), 400);
   }
 
@@ -466,13 +467,21 @@
       }));
     };
     paintPins();
-    const nv = newVersion(), upOn = settings.updates !== false;
+    const nv = newVersion(), upOn = settings.updates !== false, helper = DB.fxHelper;
+    const reopen = () => openSettings($('#fx-dock [data-key="settings"]'));
+    if (upOn && helper == null) ask({ fx: "helper" }, (r) => { if (r) dbSet({ fxHelper: !!r.ok }); });
+    const row = (ic, title, sub, run) => h("button", { type: "button", class: "fx-menu-row fx-update-row", onclick: (e) => { e.stopPropagation(); run(); } }, icon(ic),
+      h("span", { class: "fx-switch-text" }, h("span", { text: title }), sub ? h("small", { text: sub }) : null));
+    const updRow = !upOn ? null
+      : nv && installing ? row("download", `Installing ${nv}`, "Flex+ reloads itself when it's done", () => {})
+      : nv && helper ? row("download", `Install ${nv}`, "Downloads and reloads Flex+ by itself", () => { autoInstall(true); reopen(); })
+      : nv ? row("download", `Update to ${nv}`, "Set up automatic updates once, then it installs itself", downloadSetup)
+      : helper === false ? row("download", "Set up automatic updates", "One file, run once. Then Flex+ updates itself", downloadSetup) : null;
     const body = [
-      nv ? h("a", { class: "fx-menu-row fx-update-row", href: UPDATE_ZIP, target: "_blank", rel: "noopener" }, icon("download"),
-        h("span", { class: "fx-switch-text" }, h("span", { text: `Update to ${nv}` }), h("small", { text: "Unzip over your Flex+ folder, then reload it" }))) : null,
+      updRow,
       h("button", { type: "button", class: "fx-menu-row fx-switch-row", role: "switch", "aria-checked": String(upOn),
-        onclick: (e) => { e.stopPropagation(); save({ updates: !upOn }); if (!upOn) checkUpdate(true); else buildDock(dockUser); openSettings($('#fx-dock [data-key="settings"]')); } },
-        icon("download"), h("span", { class: "fx-switch-text" }, h("span", { text: "Update alerts" })), h("i", { class: "fx-toggle", "aria-hidden": "true" })),
+        onclick: (e) => { e.stopPropagation(); save({ updates: !upOn }); if (!upOn) checkUpdate(true); else buildDock(dockUser); reopen(); } },
+        icon("download"), h("span", { class: "fx-switch-text" }, h("span", { text: "Automatic updates" })), h("i", { class: "fx-toggle", "aria-hidden": "true" })),
       h("span", { class: "fx-menu-sep" }),
       h("div", { class: "fx-set-row" }, h("span", { class: "fx-set-label", text: "Theme" }), seg),
       h("span", { class: "fx-menu-sep" }),
@@ -838,6 +847,7 @@
      Every page type writes only its own key, so two open tabs can't overwrite each other's numbers. */
   const M = self.FxModel;
   let DB = {};                         // whole chrome.storage.local, read once per page
+  const alive = () => { try { return !!chrome.runtime.id; } catch { return false; } }; // false once Flex+ has been reloaded under this page
   const dbSet = (patch) => { Object.assign(DB, patch); try { chrome.storage.local.set(patch); } catch {} };
   const dbDel = (keys) => { keys.forEach((k) => delete DB[k]); try { chrome.storage.local.remove(keys); } catch {} };
   const acctId = (name) => String(name || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -2521,7 +2531,7 @@
     }
   }
   async function snapshot(force) {
-    if (savedView || !content || !root.classList.contains("fx") || !me || document.prerendering) return;
+    if (!alive() || savedView || !content || !root.classList.contains("fx") || !me || document.prerendering) return;
     const key = pageKey(location.href); if (!key) return;
     if (!force && Date.now() - snapAt < 2000) return; snapAt = Date.now();
     try {
@@ -2546,15 +2556,21 @@
   function sayFresh() {
     let was = null; try { was = JSON.parse(sessionStorage.getItem("fxFromCopy") || "null"); sessionStorage.removeItem("fxFromCopy"); } catch {}
     if (!was || Date.now() - was.at > 180000 || was.route !== page) return;
-    const title = $(".fx-page-title", content); if (!title) return;
-    const chip = h("span", { class: "fx-saved-chip fx-saved-fresh", "data-fx-own": "" }, icon("check"), h("span", { text: "Up to date" }));
-    title.after(chip); setTimeout(() => chip.classList.add("fx-out"), 2600); setTimeout(() => chip.remove(), 3200);
+    const slot = $(".fx-banner-text", content); if (!slot) return;
+    const chip = h("span", { class: "fx-saved-chip fx-saved-fresh" }, icon("check"), h("span", { text: "Up to date" })), row = h("div", { class: "fx-saved-row", "data-fx-own": "" }, chip);
+    slot.append(row); setTimeout(() => chip.classList.add("fx-out"), 2600); setTimeout(() => row.remove(), 3200);
   }
 
   function watchNav() {
     sayFresh();
     setTimeout(() => (window.requestIdleCallback || setTimeout)(() => snapshot(true)), 4000);
-    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && snapshot());
+    document.addEventListener("visibilitychange", () => {
+      if (!alive()) { // Flex+ updated and reloaded: this tab still runs the old copy, so a read-only page reloads once when seen
+        if (document.visibilityState === "visible" && SAFE.test(location.pathname) && !savedView) location.reload();
+        return;
+      }
+      if (document.visibilityState === "hidden") snapshot();
+    });
     window.addEventListener("pageshow", (e) => { if (e.persisted) { navDone(); restoreView(); } });
     const N = window.navigation; if (!N || !N.addEventListener) return;
     N.addEventListener("navigate", (e) => {
@@ -2583,11 +2599,11 @@
 
   function showLoader(p) {
     const copy = p.copy;
-    const viewBtn = copy ? h("button", { type: "button", class: "fx-pill fx-pill-primary", title: `Saved ${ago(copy.at)} · V`, onclick: () => viewCopy(p) }, "View saved copy") : null;
-    const stopBtn = h("button", { type: "button", class: "fx-pill", title: "Esc", onclick: () => navStop() }, "Stop");
+    const viewBtn = copy ? h("button", { type: "button", class: "fx-nav-view", title: `Saved ${ago(copy.at)} (V)`, onclick: () => viewCopy(p) },
+      h("span", { class: "fx-saved-tile" }, pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL)), h("span", { text: "View saved copy" })) : null;
+    const stopBtn = h("button", { type: "button", class: "fx-nav-x", "aria-label": "Stop loading", title: "Stop (Esc)", onclick: () => navStop() }, icon("close"));
     const card = h("div", { class: "fx-nav-card", role: "status", "aria-label": "Loading" },
-      h("span", { class: "fx-nav-spin", "aria-hidden": "true" }),
-      h("div", { class: "fx-nav-actions" }, viewBtn, stopBtn));
+      h("span", { class: "fx-nav-spin", "aria-hidden": "true" }), viewBtn, stopBtn);
     const box = h("div", { id: "fx-nav", "data-fx-own": "" }, card);
     document.body.append(box);
     const key = (e) => {
@@ -2645,14 +2661,15 @@
   // The note beside the page title and the blue fire on the tab, while a saved copy is on screen.
   let chipEl = null, favTimer = 0, favLinks = null;
   function setChip(p) {
-    if (chipEl) { chipEl.remove(); chipEl = null; }
+    if (chipEl) { (chipEl.closest(".fx-saved-row") || chipEl).remove(); chipEl = null; }
     clearInterval(favTimer); favTimer = 0;
     if (favLinks) { $("#fx-fav")?.remove(); favLinks.forEach((l) => l.setAttribute("rel", l.dataset.fxRel)); favLinks = null; }
     if (!p || !savedView) return;
     chipEl = h("span", { class: "fx-saved-chip", "data-fx-own": "", role: "status", title: `Saved ${ago(p.copy.at)}. The live page replaces it as soon as Flex answers (Esc stops loading).` },
-      h("span", { class: "fx-saved-tile" }, pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL)), h("b", { text: "Saved copy" }), h("span", { text: "Updates when Flex loads" }));
-    const title = $(".fx-page-title", content);
-    if (title) title.after(chipEl); else content.prepend(chipEl);
+      h("span", { class: "fx-saved-tile" }, pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL)), h("b", { text: "Saved copy" }), h("i", { class: "fx-saved-spin", "aria-label": "Loading the live page" }));
+    // Its own line under the page title (and the semester picker beside it).
+    const slot = $(".fx-banner-text", content);
+    if (slot) slot.append(h("div", { class: "fx-saved-row", "data-fx-own": "" }, chipEl)); else content.prepend(chipEl);
     // Tab icon: a small blue fire, drawn into the favicon a few times a second.
     favLinks = $$("link[rel~='icon']"); favLinks.forEach((l) => { l.dataset.fxRel = l.getAttribute("rel"); l.setAttribute("rel", "fx-off"); });
     const link = h("link", { id: "fx-fav", rel: "icon", type: "image/png" }); document.head.append(link);
@@ -2680,21 +2697,61 @@
   const SAFE = /^\/(home(\/index)?)?\/?$|^\/student\/(studentattendance|studentmarks|transcript|gradereport|tentativestudyplan|studentplorpt|challan)|^\/consolidatedfeereport/i;
   /* Update alerts: reads the version in the public repo's manifest at most every 6 hours (no cookies, nothing sent). */
   const UPDATE_SRC = "https://raw.githubusercontent.com/rayyanasd/flex-plus/main/manifest.json";
-  const UPDATE_ZIP = "https://github.com/rayyanasd/flex-plus/archive/refs/heads/main.zip";
   const myVersion = () => { try { return chrome.runtime.getManifest().version; } catch { return "0"; } };
   const newerThan = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
     for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; } return false; };
   const newVersion = () => { const u = DB.fxUpd; return settings.updates !== false && u && u.latest && newerThan(u.latest, myVersion()) ? u.latest : ""; };
+  const ask = (msg, cb) => { try { chrome.runtime.sendMessage(msg, (r) => { const err = chrome.runtime.lastError; cb && cb(err ? null : r); }); } catch { cb && cb(null); } };
+  // Checks GitHub on the first Flex page of each browser session (and at most hourly after that), then installs.
   function checkUpdate(force) {
     if (settings.updates === false) return;
-    const u = DB.fxUpd || {};
-    if (!force && Date.now() - (u.at || 0) < 6 * 3600e3) return;
-    fetch(UPDATE_SRC, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
+    const fetchIt = () => fetch(UPDATE_SRC, { cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" }).then((r) => (r.ok ? r.json() : null)).then((m) => {
       if (!m || !/^\d+(\.\d+){0,3}$/.test(String(m.version || ""))) return;
       const had = newVersion();
       dbSet({ fxUpd: { at: Date.now(), latest: m.version } });
       if (newVersion() !== had) buildDock(dockUser);
+      if (newVersion()) autoInstall(force);
     }, () => {});
+    if (force) { fetchIt(); return; }
+    ask({ fx: "session" }, (r) => { const u = DB.fxUpd || {}; if ((r && r.first) || Date.now() - (u.at || 0) > 3600e3) fetchIt(); else if (newVersion()) autoInstall(); });
+  }
+  /* Installing: the helper on this PC (set up once from Settings) downloads the new Flex+ over the folder, the
+     extension reloads itself, and a read-only page reloads once to show it. Each version is tried at most once
+     every 6 hours unless you press Install, so a failed or stale update can never loop. */
+  let installing = "";
+  function autoInstall(now) {
+    const v = newVersion(); if (!v || installing) return;
+    const t = DB.fxUpdTry || {};
+    if (!now && t.v === v && Date.now() - t.at < 6 * 3600e3) return;
+    dbSet({ fxUpdTry: { v, at: Date.now() } }); installing = v;
+    ask({ fx: "install", version: v }, (r) => {
+      installing = "";
+      if (r && r.ok) {
+        dbSet({ fxHelper: true });
+        const calmPage = SAFE.test(location.pathname) && !savedView && !navPend;
+        toast(`Flex+ ${r.version} is installed`, null, calmPage ? "Reloading this page" : "Reload the page to see it");
+        if (calmPage) setTimeout(() => location.reload(), 1800);
+        return;
+      }
+      if (r && r.missing) dbSet({ fxHelper: false });
+      buildDock(dockUser);
+    });
+  }
+  // One-time setup for automatic updates: a small .cmd made for this extension, saved to Downloads.
+  function downloadSetup() {
+    ask({ fx: "setup" }, (r) => {
+      if (!r || !r.text) { toast("Couldn't make the setup file", null, "Reload Flex+ in chrome://extensions and try again"); return; }
+      const url = URL.createObjectURL(new Blob([r.text], { type: "application/octet-stream" }));
+      const a = h("a", { href: url, download: "Flex+ automatic updates.cmd" }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast("Open the file you just downloaded", null, "Run it once (choose Keep if Chrome asks). After that Flex+ updates itself.");
+      dbSet({ fxHelper: null });
+    });
+  }
+  function sayUpdated() {
+    const j = DB.fxJustUpdated; if (!j) return;
+    dbDel(["fxJustUpdated"]);
+    if (j.to === myVersion() && Date.now() - j.at < 15 * 60e3) toast(`Updated to Flex+ ${j.to}`, null, `From ${j.from}`);
   }
   function prerenderLinks() {
     if (!HTMLScriptElement.supports || !HTMLScriptElement.supports("speculationrules") || $("#fx-spec")) return;

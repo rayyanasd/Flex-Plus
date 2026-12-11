@@ -3,12 +3,18 @@
 // so no personal data leaves the machine during tests.
 //   node tools/harness.mjs <outDir> [plan]
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, cpSync, chmodSync } from "node:fs";
 import { join, resolve, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
-const EXT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+// FX "v116" loads a throwaway copy, because its stand-in updater rewrites the copy's manifest like a real update would.
+const EXT = process.argv[3] === "v116" ? join(tmpdir(), "flexplus-ext-" + Date.now()) : REPO;
+if (EXT !== REPO) cpSync(REPO, EXT, { recursive: true, filter: (f) => !/\/\.git(\/|$)/.test(f) });
+// In headless test Chrome, chrome.runtime.reload() unloads an extension that Extensions.loadUnpacked added instead of
+// reloading it (desktop Chrome reloads an unpacked extension from its folder), so the copy skips that one call.
+if (EXT !== REPO) { const bg = join(EXT, "background.js"); writeFileSync(bg, readFileSync(bg, "utf8").replace("chrome.runtime.reload()", "console.log('reload skipped in test')")); }
 const SAVED = process.env.FX_SAVED || "C:/Flex+/html";
 const [, , outDir = join(tmpdir(), "flexplus-shots"), plan = "all"] = process.argv;
 mkdirSync(outDir, { recursive: true });
@@ -96,6 +102,23 @@ listeners.push(async (msg) => {
 const loaded = await send("Extensions.loadUnpacked", { path: EXT });
 if (loaded.error) { console.error("loadUnpacked failed", loaded.error); chrome.kill(); process.exit(1); }
 const extId = loaded.result.id;
+// Stand-in for the Windows updater helper (native messaging host com.flexplus.updater): ping, and "update" bumps the
+// copy's manifest to FX_UPDATE and replies the way the real helper does. FX_HELPER=missing leaves it uninstalled.
+const hostLog = join(tmpdir(), "flexplus-host-" + Date.now() + ".log");
+if (EXT !== REPO && process.env.FX_HELPER !== "missing") {
+  const dir = join(profile, "NativeMessagingHosts"); mkdirSync(dir, { recursive: true });
+  const script = join(dir, "fake-host.mjs");
+  writeFileSync(script, `#!${process.execPath}
+import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+let buf = Buffer.alloc(0);
+process.stdin.on("data", (d) => { buf = Buffer.concat([buf, d]); if (buf.length < 4) return; const n = buf.readUInt32LE(0); if (buf.length < 4 + n) return;
+  const msg = JSON.parse(buf.slice(4, 4 + n).toString()); appendFileSync(${JSON.stringify(hostLog)}, msg.cmd + "\\n");
+  let out = { ok: true, v: 1 };
+  if (msg.cmd === "update") { const f = ${JSON.stringify(join(EXT, "manifest.json"))}; const m = JSON.parse(readFileSync(f, "utf8")); m.version = ${JSON.stringify(process.env.FX_UPDATE || "9.9.9")}; writeFileSync(f, JSON.stringify(m, null, 2)); out = { ok: true, version: m.version }; }
+  const b = Buffer.from(JSON.stringify(out)); const len = Buffer.alloc(4); len.writeUInt32LE(b.length); process.stdout.write(Buffer.concat([len, b]), () => process.exit(0)); });
+`); chmodSync(script, 0o755);
+  writeFileSync(join(dir, "com.flexplus.updater.json"), JSON.stringify({ name: "com.flexplus.updater", description: "test", path: script, type: "stdio", allowed_origins: [`chrome-extension://${extId}/`] }));
+}
 console.log("extension id", extId);
 const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
 session = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
@@ -292,7 +315,7 @@ if (plan === "v115") {
     const s = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId;
     await sleep(400);
     const r = await send("Runtime.evaluate", { expression: `new Promise(r => chrome.storage.local.get(null, (o) => r(JSON.stringify((${expr})(o)))))`, awaitPromise: true, returnByValue: true }, s);
-    await send("Target.closeTarget", { targetId: t }); return r.result?.result?.value;
+    await send("Target.closeTarget", { targetId: t }); return r.result?.result?.value ?? JSON.stringify(r).slice(0, 300);
   };
   await go(BASE + PAGES.marks, 5000);
   log.push("sections: " + await ev(`[...document.querySelectorAll('.card')].filter(c => c.querySelector('.fx-cat-sum')).map(c => { const f = c.querySelector('.totalColweightage'); return c.querySelector('.fx-cat-sum').textContent + (f ? ' [foot ' + f.textContent + ']' : ''); }).join(' | ')`));
@@ -319,20 +342,54 @@ if (plan === "v115") {
   log.push("loop check (page loads in 6 s idle): " + JSON.stringify(Object.fromEntries(Object.keys(served).map((k) => [k, served[k] - (mid[k] || 0)]).filter(([, v]) => v))) + " | during: " + JSON.stringify(Object.fromEntries(Object.keys(mid).map((k) => [k, mid[k] - (before[k] || 0)]).filter(([, v]) => v))));
   // Stop: back to the page you were on, and nothing loads afterwards.
   slowMs = 7000;
-  await at([[1000, `document.querySelector('#fx-nav .fx-pill-primary').click()`], [1800, Q("copy 2", copyState)], [2000, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`],
+  await at([[1000, `document.querySelector('#fx-nav .fx-nav-view').click()`], [1800, Q("copy 2", copyState)], [2000, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`],
     [2500, Q("after stop", copyState)], [10000, Q("8 s after stop", copyState)]], "/Student/StudentAttendance?semid=20263");
   await sleep(2000); await shot("n-copy-att");
   await sleep(9000); slowMs = 0;
   log.push("still here: " + await ev(`location.pathname + " mark " + (window.__mark || 0)`));
   // Light and mobile looks of the loader and the note.
   await setStore({ theme: "light" }); await go(BASE + PAGES.attendance, 2500);
-  slowMs = 6000; await at([[1100, `document.querySelector('#fx-nav .fx-pill-primary').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-light");
+  slowMs = 6000; await at([[1100, `document.querySelector('#fx-nav .fx-nav-view').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-light");
   await sleep(1000); await shot("n-copy-light");
   await sleep(6500); slowMs = 0; await setStore({ theme: "dark" });
   await vp(390, 844, true); await go(BASE + PAGES.home, 2500);
-  slowMs = 6000; await at([[1100, `document.querySelector('#fx-nav .fx-pill-primary').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-mobile");
+  slowMs = 6000; await at([[1100, `document.querySelector('#fx-nav .fx-nav-view').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-mobile");
   await sleep(1000); await shot("n-copy-mobile");
   await sleep(6500); slowMs = 0;
+}
+// FX "v116": automatic updates. FX_UPDATE=<newer version> mocks GitHub; the stand-in helper installs it.
+if (plan === "v116") {
+  await vp(1440, 900);
+  const store = async (expr) => {
+    const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId;
+    const ss = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId; await sleep(400);
+    const r = await send("Runtime.evaluate", { expression: `new Promise(r => chrome.storage.local.get(null, (o) => r(JSON.stringify((${expr})(o)))))`, awaitPromise: true, returnByValue: true }, ss);
+    await send("Target.closeTarget", { targetId: t }); const v = r.result?.result?.value; return typeof v === "string" ? v : JSON.stringify(r).slice(0, 400);
+  };
+  const targets = async () => JSON.stringify((await send("Target.getTargets")).result.targetInfos.filter((x) => x.url.startsWith("chrome-extension")).map((x) => x.type + " " + x.url.split("/").slice(3).join("/")));
+  const hostCalls = () => (existsSync(hostLog) ? readFileSync(hostLog, "utf8").trim().split("\n").join(",") : "none");
+  await go(BASE + PAGES.marks, 300); // first Flex page of the session: checks GitHub, installs, reloads once
+  let seen = "";
+  for (let i = 0; i < 40 && !seen; i++) { seen = await ev(`(document.querySelector('.fx-toast') || {}).innerText || ""`); if (!seen) await sleep(150); }
+  log.push("install toast: " + JSON.stringify(seen)); await shot("u-installed");
+  await sleep(5000);
+  const n1 = { ...served };
+  log.push("host calls: " + hostCalls());
+  log.push("direct ping: " + await Promise.resolve(0).then(async () => { const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId; const ss = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId; await sleep(400); const r = await send("Runtime.evaluate", { expression: `new Promise(r => chrome.runtime.sendNativeMessage("com.flexplus.updater", { cmd: "ping" }, (x) => r(JSON.stringify(x || chrome.runtime.lastError?.message))))`, awaitPromise: true, returnByValue: true }, ss); await send("Target.closeTarget", { targetId: t }); return r.result?.result?.value; }));
+  log.push("store: " + await store(`(o) => ({ upd: o.fxUpd, tried: o.fxUpdTry, helper: o.fxHelper, just: o.fxJustUpdated })`));
+  log.push("copy manifest now: " + JSON.parse(readFileSync(join(EXT, "manifest.json"), "utf8")).version);
+  log.push("marks loads so far: " + JSON.stringify(n1));
+  await sleep(8000);
+  log.push("loads in the 8 s after (must be none): " + JSON.stringify(Object.fromEntries(Object.keys(served).map((k) => [k, served[k] - (n1[k] || 0)]).filter(([, v]) => v))));
+  await go(BASE + PAGES.attendance, 3000);
+  log.push("next page toast: " + await ev(`(document.querySelector('.fx-toast') || {}).innerText`) + " | host calls: " + hostCalls());
+  // The page after a real reload says what changed (the rig's copy still runs the old version, so fake that part).
+  await store(`(o) => 0`).then(async () => { const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId; const ss = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId; await sleep(400); await send("Runtime.evaluate", { expression: `chrome.storage.local.set({ fxJustUpdated: { from: "1.15.2", to: chrome.runtime.getManifest().version, at: Date.now() } })`, awaitPromise: true }, ss); await send("Target.closeTarget", { targetId: t }); });
+  await go(BASE + PAGES.transcript, 2500);
+  log.push("after-update toast: " + await ev(`(document.querySelector('.fx-toast') || {}).innerText`)); await shot("u-updated");
+  await ev(`document.querySelector('#fx-dock [data-key="settings"]').click(); 1`); await sleep(700);
+  log.push("settings: " + await ev(`(document.querySelector('.fx-bubble-settings') || {}).innerText?.split("\\n").slice(0, 4).join(' / ')`));
+  await shot("u-settings");
 }
 // FX "perf": how long Flex+ takes per page (its own work, and from navigation start to the page showing), 3 loads each.
 if (plan === "perf") {
