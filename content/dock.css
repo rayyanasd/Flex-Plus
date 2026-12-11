@@ -97,10 +97,6 @@ html.fx .fx-menu-row[disabled] { color: var(--dock-menu-muted); }
 html.fx .fx-menu-row[data-hl] { color: #fff; }
 html.fx .fx-menu-danger { color: #ff6961; }
 html.fx .fx-menu-sep { display: block; flex: none; height: 1px; margin: 5px 10px; background: var(--dock-menu-separator); }
-html.fx .fx-bubble-user { display: flex; align-items: center; gap: 10px; padding: 6px 7px 4px; }
-html.fx .fx-bubble-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; }
-html.fx span.fx-bubble-avatar { display: grid; place-items: center; background: var(--dock-tile); box-shadow: inset 0 0 0 1px var(--dock-tile-edge); font-weight: 500; }
-html.fx .fx-bubble-name { font-size: 13.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; line-height: 1.3; }
 html.fx .fx-bubble-settings { width: 300px; }
 html.fx .fx-set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 4px 4px 7px; }
 html.fx .fx-set-label { font-size: 12px; color: var(--dock-menu-muted); }

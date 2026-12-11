@@ -1073,8 +1073,7 @@
     const m = menuRows(rows, close);
     const mini = idCard({ size: "sm" });
     const cardBtn = h("button", { type: "button", class: "fx-card-peek", "aria-label": "Open your student card", onclick: () => { close(); openCardSheet(); } }, mini);
-    const head = h("div", { class: "fx-bubble-user" }, avatar(u, "fx-bubble-avatar"), h("span", { class: "fx-bubble-name", text: u.name || "Student" }));
-    b = bubble(btn, [head, cardBtn, h("span", { class: "fx-menu-sep" }), ...(compareRow ? [compareRow, h("div", { class: "fx-accts" }, people), h("span", { class: "fx-menu-sep" })] : []), m.box], "fx-bubble-profile");
+    b = bubble(btn, [cardBtn, h("span", { class: "fx-menu-sep" }), ...(compareRow ? [compareRow, h("div", { class: "fx-accts" }, people), h("span", { class: "fx-menu-sep" })] : []), m.box], "fx-bubble-profile");
     b.place();
   }
   function confirmAdd(btn) {
