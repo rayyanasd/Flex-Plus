@@ -60,13 +60,15 @@ function serve(url) {
   return null;
 }
 
-const errors = [], log = [], blocked = new Set();
+const errors = [], log = [], blocked = new Set(), served = {};
+let slowMs = 0, mainCtx = 0, mainFrame = ""; // FX "v115": how long Flex takes to answer a page
 let session;
 listeners.push(async (msg) => {
   if (msg.method === "Fetch.requestPaused" && msg.sessionId === session) {
     const { requestId, request } = msg.params;
     if (/^https:\/\/flexstudent\.nu\.edu\.pk\//.test(request.url)) {
       const r = serve(request.url);
+      if (r && /^text\/html/.test(r.type)) { const k = new URL(request.url).pathname.toLowerCase(); served[k] = (served[k] || 0) + 1; if (slowMs) await sleep(slowMs); }
       if (r) return send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: r.type }], body: r.body.toString("base64") }, session);
       return send("Fetch.fulfillRequest", { requestId, responseCode: 404, responseHeaders: [], body: "" }, session);
     }
@@ -75,12 +77,15 @@ listeners.push(async (msg) => {
     blocked.add(new URL(request.url).host);
     return send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, session);
   }
+  // The page's own JS world: evaluating there by id still works while a navigation is pending (the default lookup waits for it).
+  if (msg.sessionId === session && msg.method === "Runtime.executionContextCreated" && msg.params.context.auxData?.isDefault && msg.params.context.auxData?.type === "default" && msg.params.context.auxData?.frameId === mainFrame) mainCtx = msg.params.context.uniqueId;
   if (msg.sessionId === session && msg.method === "Runtime.exceptionThrown") {
     const d = msg.params.exceptionDetails; const src = d.url || d.stackTrace?.callFrames?.[0]?.url || "";
     if (/chrome-extension:/.test(src) || /Flex\+/.test(d.exception?.description || "")) errors.push("EXC " + (d.exception?.description || d.text));
   }
   if (msg.sessionId === session && msg.method === "Runtime.consoleAPICalled") {
     const t = msg.params.args.map((a) => a.value ?? a.description).join(" ");
+    if (/^FXT /.test(t)) { log.push(t.slice(4)); return; }
     if (/Flex\+/.test(t)) errors.push("CONSOLE " + t);
   }
   if (msg.method === "Log.entryAdded" && msg.sessionId === session && /chrome-extension/.test(msg.params.entry.url || "")) errors.push("LOG " + msg.params.entry.text);
@@ -94,10 +99,11 @@ console.log("extension id", extId);
 const { result: { targetId } } = await send("Target.createTarget", { url: "about:blank" });
 session = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
 const S = (m, p) => send(m, p, session);
+mainFrame = targetId; // a page target's id is its main frame's id
 await S("Page.enable"); await S("Runtime.enable"); await S("Log.enable");
 await S("Fetch.enable", { patterns: [{ urlPattern: "http*://*" }] });
 
-const ev = async (expr) => { const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
+const ev = async (expr) => { const r = await S("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true,  }); return r.result?.result?.value ?? r.result?.exceptionDetails?.exception?.description; };
 const vp = (w, h, mobile = false) => (VP = { w, h, mobile }, S("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile }));
 const go = async (url, wait = 2200) => { await S("Page.navigate", { url }); await sleep(wait); };
 let VP = { w: 1440, h: 900, mobile: false };
@@ -276,6 +282,56 @@ if (plan === "v113") {
   await ev(`document.querySelector('.fx-gpa-reset').click()`); await sleep(1600);
   log.push("after reset: " + await hero());
   await setStore({ theme: "dark" });
+}
+// FX "v115": section totals out of the listed total, and a saved copy while Flex is slow (no reload loops).
+if (plan === "v115") {
+  await vp(1440, 900);
+  const getStore = async (expr) => {
+    const t = (await send("Target.createTarget", { url: `chrome-extension://${extId}/popup/popup.html` })).result.targetId;
+    const s = (await send("Target.attachToTarget", { targetId: t, flatten: true })).result.sessionId;
+    await sleep(400);
+    const r = await send("Runtime.evaluate", { expression: `new Promise(r => chrome.storage.local.get(null, (o) => r(JSON.stringify((${expr})(o)))))`, awaitPromise: true, returnByValue: true }, s);
+    await send("Target.closeTarget", { targetId: t }); return r.result?.result?.value;
+  };
+  await go(BASE + PAGES.marks, 5000);
+  log.push("sections: " + await ev(`[...document.querySelectorAll('.card')].filter(c => c.querySelector('.fx-cat-sum')).map(c => { const f = c.querySelector('.totalColweightage'); return c.querySelector('.fx-cat-sum').textContent + (f ? ' [foot ' + f.textContent + ']' : ''); }).join(' | ')`));
+  log.push("grand: " + await ev(`[...document.querySelectorAll('.tab-pane')].map(p => { const g = p.querySelector('.fx-cat-total'); const sums = [...p.querySelectorAll('.card .fx-cat-sum:not(.fx-cat-total)')].map(x => x.textContent.split('/').map(Number)); return (g ? g.textContent : '-') + ' = Σ ' + sums.reduce((a, x) => a + x[0], 0).toFixed(2) + ' / ' + sums.reduce((a, x) => a + x[1], 0); }).join(' | ')`));
+  await shot("n-marks-sections", true);
+  await go(BASE + PAGES.home, 5000); await go(BASE + PAGES.attendance, 5000);
+  log.push("copies: " + await getStore(`(o) => Object.entries(o.fxPageIdx || {}).map(([k, v]) => k.replace(/^[^|]*/, 'me') + ' ' + v.n + 'B')`));
+  log.push("blobs leak names? " + await getStore(`(o) => Object.keys(o).filter(k => k.startsWith('fxPage:')).length`));
+  const before = { ...served };
+  // While a load is pending, DevTools can't run code in the old page, so the page runs a little script and reports by console.
+  const Q = (k, js) => `console.error("FXT ${k}: " + (${js}))`;
+  const at = (steps, href) => ev(`document.getElementById('fx-spec')?.remove(); window.__mark = 1;` + steps.map(([ms, js]) => `setTimeout(() => { try { ${js} } catch (e) { console.error("FXT err " + e) } }, ${ms});`).join("") + `location.href = ${JSON.stringify(href)}; 1`);
+  const copyState = `JSON.stringify({ url: location.pathname, title: document.title, chip: (document.querySelector('.fx-saved-chip') || {}).innerText, fav: !!document.getElementById('fx-fav'), nav: document.getElementById('fx-nav')?.className, ss: sessionStorage.getItem('fxFromCopy'), head: document.querySelector('.fx-page-title')?.textContent, mark: window.__mark })`;
+  slowMs = 9000;
+  await at([[1300, Q("loader", `document.getElementById('fx-nav')?.innerText.replace(/\\n/g, ' / ') || 'none'`)],
+    [1600, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }))`], [2600, Q("copy view", copyState)]], "/Student/StudentMarks?semid=20263");
+  await sleep(1450); await shot("n-loader");
+  await sleep(1400); await shot("n-copy"); await shot("n-copy-full", true);
+  for (let i = 0; i < 40 && !(await ev(`document.querySelector('.fx-saved-fresh') ? 1 : 0`)); i++) await sleep(250);
+  log.push("after Flex answered: " + await ev(`JSON.stringify({ url: location.pathname, title: document.title, fresh: (document.querySelector('.fx-saved-fresh') || {}).innerText, nav: !!document.getElementById('fx-nav'), fav: !!document.getElementById('fx-fav'), mark: window.__mark || 0 })`));
+  await shot("n-fresh");
+  slowMs = 0;
+  const mid = { ...served }; await sleep(6000);
+  log.push("loop check (page loads in 6 s idle): " + JSON.stringify(Object.fromEntries(Object.keys(served).map((k) => [k, served[k] - (mid[k] || 0)]).filter(([, v]) => v))) + " | during: " + JSON.stringify(Object.fromEntries(Object.keys(mid).map((k) => [k, mid[k] - (before[k] || 0)]).filter(([, v]) => v))));
+  // Stop: back to the page you were on, and nothing loads afterwards.
+  slowMs = 7000;
+  await at([[1000, `document.querySelector('.fx-nav-main').click()`], [1800, Q("copy 2", copyState)], [2000, `document.querySelector('.fx-saved-x').click()`],
+    [2500, Q("after stop", copyState)], [10000, Q("8 s after stop", copyState)]], "/Student/StudentAttendance?semid=20263");
+  await sleep(2000); await shot("n-copy-att");
+  await sleep(9000); slowMs = 0;
+  log.push("still here: " + await ev(`location.pathname + " mark " + (window.__mark || 0)`));
+  // Light and mobile looks of the loader and the note.
+  await setStore({ theme: "light" }); await go(BASE + PAGES.attendance, 2500);
+  slowMs = 6000; await at([[1100, `document.querySelector('.fx-nav-main').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-light");
+  await sleep(1000); await shot("n-copy-light");
+  await sleep(6500); slowMs = 0; await setStore({ theme: "dark" });
+  await vp(390, 844, true); await go(BASE + PAGES.home, 2500);
+  slowMs = 6000; await at([[1100, `document.querySelector('.fx-nav-main').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-mobile");
+  await sleep(1000); await shot("n-copy-mobile");
+  await sleep(6500); slowMs = 0;
 }
 // FX "perf": how long Flex+ takes per page (its own work, and from navigation start to the page showing), 3 loads each.
 if (plan === "perf") {

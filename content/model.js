@@ -68,13 +68,14 @@
     const snapped = snapTotal(rawW, wn), k = rawW > 0 ? snapped / rawW : 1;
     const weighted = rawW > 0;
     let lastGraded = -1; items.forEach((x, i) => { if (fin(x.o)) lastGraded = i; });
-    const r = { weighted, full: weighted ? snapped : 0, held: 0, earned: 0, cls: 0, min: 0, max: 0, clsHeld: 0, rawO: 0, rawT: 0, rawA: 0, rawClsT: 0, rawMin: 0, rawMax: 0,
+    const r = { weighted, full: weighted ? snapped : 0, held: 0, earned: 0, cls: 0, min: 0, max: 0, clsHeld: 0, rawO: 0, rawT: 0, rawFull: 0, rawA: 0, rawClsT: 0, rawMin: 0, rawMax: 0,
       graded: 0, missed: 0, pending: 0, n: items.length, items: [] };
     items.forEach((x, i) => {
       const w = weighted ? (fin(x.w) ? x.w * k : 0) : 0, t = x.t, out = fin(t) && t > 0;
       const has = fin(x.o), classHas = fin(x.a);
       let state = has ? "graded" : classHas ? (missing === "zero" || i < lastGraded ? "missed" : "pending") : "none";
       r.items.push({ w, state });
+      if (out) r.rawFull += t; // every listed item's total marks, graded or not: what the section is out of
       if (state === "none" || !out) return;
       if (classHas) { r.cls += (w * x.a) / t; r.clsHeld += w; r.rawA += x.a; r.rawClsT += t; if (fin(x.mn)) { r.min += (w * x.mn) / t; r.rawMin += x.mn; } if (fin(x.mx)) { r.max += (w * x.mx) / t; r.rawMax += x.mx; } }
       if (state === "pending") { r.pending++; return; }
@@ -98,7 +99,7 @@
     const out = {
       code: c.code, name: c.name, section: c.section || "", weighted, cats,
       held: round2(held), earned, clsEarned: cls, clsHeld,
-      full: weighted ? sum((k) => k.full) : NaN,
+      full: weighted ? sum((k) => k.full) : NaN, rawFull: sum((k) => k.rawFull),
       graded: cats.reduce((s, k) => s + k.graded, 0), missed: cats.reduce((s, k) => s + k.missed, 0), pending: cats.reduce((s, k) => s + k.pending, 0),
     };
     out.you = held > 0 ? (100 * earned) / held : NaN;

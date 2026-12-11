@@ -139,9 +139,12 @@
       const run = () => { performance.mark("fx-start"); try { start(); } catch (e) { bail(e); } root.classList.remove("fx-boot"); performance.mark("fx-ready"); };
       if (document.prerendering) document.addEventListener("prerenderingchange", run, { once: true }); else run();
     };
-    chrome.storage.local.get(null, go);
+    // Saved copies of pages (fxPage:*) stay on disk; only their small index is read on each load.
+    const sl = chrome.storage.local, skip = (o) => { for (const k of Object.keys(o || {})) if (k.startsWith("fxPage:")) delete o[k]; return o; };
+    if (sl.getKeys) sl.getKeys().then((ks) => sl.get(ks.filter((k) => !k.startsWith("fxPage:")), go), () => sl.get(null, (o) => go(skip(o))));
+    else sl.get(null, (o) => go(skip(o)));
     chrome.storage.onChanged.addListener((ch) => {
-      for (const [k, v] of Object.entries(ch)) { if ("newValue" in v) DB[k] = v.newValue; else delete DB[k]; }
+      for (const [k, v] of Object.entries(ch)) { if (k.startsWith("fxPage:")) continue; if ("newValue" in v) DB[k] = v.newValue; else delete DB[k]; }
       if (ch.enabled) { location.reload(); return; }
       if (ch.theme) { settings.theme = ch.theme.newValue; applyTheme(); syncPaletteLabels(); }
       if (ch.bgCheck) settings.bgCheck = ch.bgCheck.newValue;
@@ -202,6 +205,7 @@
     watch();
     if (location.hash === "#gpa") openGpa(false);
     prerenderLinks();
+    watchNav();
     later(() => checkUpdate());
     setTimeout(() => addingCheck(user), 400);
   }
@@ -997,7 +1001,7 @@
       points: people.map((p) => {
         const s = p.me ? c : (p.courses || []).find((x) => x.code === c.code);
         if (!s || !s.graded) return { p, v: NaN };
-        return abs ? { p, v: s.weighted ? s.earned : NaN, short: fmt(s.earned, 1), text: `${fmt(s.earned, 1)} of ${fmt(s.held, 1)} so far` } : { p, v: s.you, short: fmt(s.you, 0) + "%", text: `${fmt(s.you, 1)}% of ${fmt(s.held, 1)} marks graded` };
+        return abs ? { p, v: s.weighted ? s.earned : NaN, short: fmt(s.earned, 1), text: `${fmt(s.earned, 1)} of ${Math.round(s.full * 100) / 100}` } : { p, v: s.you, short: fmt(s.you, 0) + "%", text: `${fmt(s.you, 1)}% of ${fmt(s.held, 1)} marks graded` };
       }),
     })), people, abs ? { max: axis.top, ticks: axis.ticks } : {});
   }
@@ -1456,7 +1460,7 @@
   }
   function drawFire(f) {
     const d = f.img.data;
-    for (let i = 0; i < f.buf.length; i++) { const v = f.buf[i], c = FIRE_PAL[v], o = i * 4; if (!c) { d[o + 3] = 0; continue; } d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = v < 3 ? 150 : 255; }
+    for (let i = 0; i < f.buf.length; i++) { const v = f.buf[i], c = (f.pal || FIRE_PAL)[v], o = i * 4; if (!c) { d[o + 3] = 0; continue; } d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = v < 3 ? 150 : 255; }
     f.ctx.putImageData(f.img, 0, 0);
   }
   function runFires() {
@@ -1470,10 +1474,10 @@
     fireRaf = requestAnimationFrame(tick);
   }
   // W x H cells; spread: how much of the width the base burns (1 = all of it, peaked in the middle)
-  function pixelFire(cls, W = 7, H = 11, spread = 0.6, sparks = 0.12) {
+  function pixelFire(cls, W = 7, H = 11, spread = 0.6, sparks = 0.12, pal = FIRE_PAL) {
     const c = h("canvas", { class: "fx-px-fire " + cls, width: W, height: H, "aria-hidden": "true", "data-fx-own": "" });
     const src = Float32Array.from({ length: W }, (_, x) => { const d = Math.abs(x - (W - 1) / 2) / (((W - 1) / 2) * spread + 0.5); return Math.max(0, 1 - d * d); });
-    const f = { c, ctx: c.getContext("2d"), W, H, buf: new Uint8Array(W * H), src, sparks, born: performance.now() };
+    const f = { c, pal, ctx: c.getContext("2d"), W, H, buf: new Uint8Array(W * H), src, sparks, born: performance.now() };
     f.img = f.ctx.createImageData(W, H);
     for (let i = 0; i < H * 2; i++) stepFire(f);
     drawFire(f); fires.add(f); runFires();
@@ -1989,7 +1993,7 @@
             if (st === "pending" && tr.cells[2] && !tr.cells[2].title) tr.cells[2].title = "Not entered yet. Flex+ leaves it out until it is.";
             if (st === "graded") evals.push({ k: `${s.code}|${name}|${txt(tr.cells[0])}`, tr, btn, pane: i });
           });
-          if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum", "data-fx-own": "", text: k.weighted ? `${fmt(k.earned, 2)} / ${fmtN(k.held)}` : k.graded ? `${fmtN(k.rawO)} / ${fmtN(k.rawT)}` : `${k.graded} of ${k.n} graded` }));
+          if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum", "data-fx-own": "", text: k.weighted ? `${fmt(k.earned, 2)} / ${fmtN(k.full)}` : k.graded ? `${fmtN(k.rawO)} / ${fmtN(k.rawFull)}` : `${k.graded} of ${k.n} graded` }));
           if (k.missed && btn && !$(".fx-cat-missed", btn)) btn.append(h("span", { class: "fx-cat-missed", "data-fx-own": "", text: `${k.missed} missed` }));
           if (k.pending && btn && !$(".fx-cat-pending", btn)) btn.append(h("span", { class: "fx-cat-pending", "data-fx-own": "", text: `${k.pending} pending` }));
           // The portal's total row: weights it floors (4.99 -> 4) and averages it leaves blank.
@@ -2001,14 +2005,17 @@
               if (cell("weightage") && !(Math.abs(num(txt(cell("weightage"))) - k.full) < 0.005)) own(cell("weightage"), fmtN(k.full), `The weights add to ${fmtN(sumW)}; Flex stores each to two decimals, so the section is out of ${fmtN(k.full)}.`);
               if (!txt(cell("GrandTotal"))) own(cell("GrandTotal"), fmtN(k.full));
               if (!txt(cell("ObtMarks"))) own(cell("ObtMarks"), fmtN(k.earned));
-            } else if (!txt(cell("GrandTotal"))) own(cell("GrandTotal"), fmtN(k.rawT));
+            } else if (!txt(cell("GrandTotal"))) own(cell("GrandTotal"), fmtN(k.rawFull));
             const tip = "Worked out by Flex+: each item's figure scaled by its weight and added up. The minimum and maximum are sums of each item's, so no one student need have them.";
             if (!txt(cell("AverageMarks"))) own(cell("AverageMarks"), fmtN(k.weighted ? k.cls : k.rawA), tip);
             if (!txt(cell("MinMarks"))) own(cell("MinMarks"), fmtN(k.weighted ? k.min : k.rawMin), tip);
             if (!txt(cell("MaxMarks"))) own(cell("MaxMarks"), fmtN(k.weighted ? k.max : k.rawMax), tip);
           }
         }
-        return Object.assign({ i, cid: r.cid, possible: s.held, clsEarned: s.clsEarned, useW: s.weighted }, s, { title: txt($("h5", pane)) });
+        // The grand total adds up each section's total exactly as shown above it (two decimals), so the sums check out by hand.
+        const r2 = (v) => Math.round(v * 100) / 100;
+        const shown = s.cats.reduce((t, k) => t + (s.weighted ? (k.weighted ? r2(k.earned) : 0) : r2(k.rawO)), 0);
+        return Object.assign({ i, shown, cid: r.cid, possible: s.weighted ? s.full : s.rawFull, clsEarned: s.clsEarned, useW: s.weighted }, s, { title: txt($("h5", pane)) });
       });
       // Grand Total card: the portal fills it only after a click and a server call. Flex+ fills it now, then asks the same
       // endpoint (Student/GetClassAvg) for the class's true average, minimum and maximum.
@@ -2017,10 +2024,10 @@
         const pane = panes[c.i]; if (!pane) return;
         const gt = $$(".card", pane).find((x) => /grand\s*total/i.test(txt($(".card-header", x)))); if (!gt || !c.graded) return;
         const btn = $(".card-header .btn-link", gt), tbody = $("table tbody", gt);
-        if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum fx-cat-total", "data-fx-own": "", text: `${fmt(c.earned, 2)} / ${fmtN(c.possible)}` }));
+        if (btn && !$(".fx-cat-sum", btn)) btn.append(h("span", { class: "fx-cat-sum fx-cat-total", "data-fx-own": "", text: `${fmt(c.shown, 2)} / ${fmtN(c.possible)}` }));
         if (!tbody || $$("tr", tbody).some((tr) => !tr.classList.contains("fx-calc"))) return; // the portal filled it
         const sv = cls[c.cid];
-        const cells = [fmtN(c.possible), fmtN(c.earned), fmtN(sv ? sv.avg : c.clsEarned), fmtN(sv ? sv.min : NaN), fmtN(sv ? sv.max : NaN), fmtN(sv ? sv.std : NaN)];
+        const cells = [fmtN(c.possible), fmtN(c.shown), fmtN(sv ? sv.avg : c.clsEarned), fmtN(sv ? sv.min : NaN), fmtN(sv ? sv.max : NaN), fmtN(sv ? sv.std : NaN)];
         const row = h("tr", { class: "fx-calc", "data-fx-own": "", title: sv ? `Class figures from Flex, ${ago(sv.at)}` : "Worked out by Flex+ from the graded items above" }, cells.map((t) => h("td", { class: "text-center fx-num", text: t })));
         const old = $("tr.fx-calc", tbody); if (old) old.replaceWith(row); else tbody.append(row);
       };
@@ -2054,7 +2061,7 @@
         label: c.code || c.name, onclick: () => open(c.i),
         you: abs ? (c.useW ? c.earned : NaN) : c.you, cls: abs ? (c.useW ? c.clsEarned : NaN) : c.cls, graded: c.graded > 0 && (!abs || c.useW),
         text: abs && c.useW ? `${fmt(c.earned, 1)}/${fmtN(c.possible)}` : null,
-        title: abs && c.useW ? `${c.name}: ${fmt(c.earned, 1)} of ${fmtN(c.possible)} so far, class ${fmt(c.clsEarned, 1)}` : c.name,
+        title: abs && c.useW ? `${c.name}: ${fmt(c.earned, 1)} of ${fmtN(c.possible)}, class ${fmt(c.clsEarned, 1)}` : c.name,
       })), abs ? { max: top, ticks, val: (v) => fmt(v, 1), diff: (v) => fmt(v, 1) } : {});
       const dbBox = h("div", { class: "fx-db-box" });
       const unitBtns = [["pct", "%"], ["abs", "Marks"]].map(([k, t]) => h("button", { type: "button", class: "fx-switch-item", "data-unit": k, text: t, onclick: () => setUnit(k, true) }));
@@ -2072,7 +2079,7 @@
         const parts = c.cats.filter((x) => x.graded || x.missed).map((x) => {
           const you = x.weighted ? (x.held ? (100 * x.earned) / x.held : 0) : x.rawT ? (100 * x.rawO) / x.rawT : 0;
           const ref = x.weighted ? (x.clsHeld ? (100 * x.cls) / x.clsHeld : NaN) : x.rawT ? (100 * x.rawA) / x.rawT : NaN;
-          return { name: x.name, w: x.weighted ? x.held || 0.01 : x.rawT, pct: you, tone: catTone(x.name), text: x.weighted ? `${fmt(x.earned, 1)}/${fmtN(x.held)}` : `${fmtN(x.rawO)}/${fmtN(x.rawT)}`, title: `${x.name}: you ${fmt(you, 0)}%` + (isFinite(ref) ? `, class ${fmt(ref, 0)}%` : "") };
+          return { name: x.name, w: x.weighted ? x.held || 0.01 : x.rawT, pct: you, tone: catTone(x.name), text: x.weighted ? `${fmt(x.earned, 1)}/${fmtN(x.full)}` : `${fmtN(x.rawO)}/${fmtN(x.rawFull)}`, title: `${x.name}: you ${fmt(you, 0)}%` + (isFinite(ref) ? `, class ${fmt(ref, 0)}%` : "") };
         });
         const vs = people ? people.filter((p) => !p.me).map((p) => ({ p, s: (p.courses || []).find((x) => x.code === c.code) })).filter((x) => x.s && x.s.graded) : [];
         grid.append(h("button", { class: "fx-course fx-course-marks fx-rise", type: "button", "data-i": c.i, style: { "--i": k }, onclick: () => open(c.i) },
@@ -2460,6 +2467,7 @@
   function watch() {
     let timer = 0;
     const obs = new MutationObserver((muts) => {
+      if (savedView) return; // a saved copy is on screen: nothing to decorate or record
       if (muts.every((m) => Array.from(m.addedNodes).every((n) => n.nodeType !== 1 || n.closest?.("[data-fx-own]") || n.classList?.contains("fx-scroll-x")))) return;
       clearTimeout(timer);
       timer = setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch (e) { console.warn("[Flex+]", e); } }, 120);
@@ -2468,6 +2476,218 @@
     window.addEventListener("load", () => setTimeout(() => { try { decorate(); LATE.forEach((f) => f()); } catch {} }, 300), { once: true });
   }
 
+
+  /* ---------------------------------------------------------------- Loading: saved copies while Flex is slow
+     When you open a portal page, Flex can take seconds to answer. Flex+ keeps a copy of each page you view (on this
+     device, gzip in chrome.storage.local, CNIC/phone/email blanked) and, while the next page loads, offers that copy.
+     Loop safety: Flex+ never reloads or navigates on its own here. The copy is only painted into the page you are
+     leaving; the browser's own pending navigation replaces it when Flex answers. A copy is never saved from a copy. */
+  const PAGE_MAX = 16, PAGE_BYTES = 4e6;
+  let savedView = null, navPend = null, navUi = null, snapAt = 0;
+  const BLUE_PAL = [null, "06123a", "0a1c5c", "0e287c", "12359c", "1744bb", "1e56d6", "2a6cec", "3d85f8", "58a0ff", "7bb8ff", "a5d1ff", "d3e9ff"].map((c) => c && [0, 2, 4].map((j) => parseInt(c.slice(j, j + 2), 16)));
+  const navPaths = () => new Set(nav.map((n) => { try { return new URL(n.href, location.href).pathname.toLowerCase().replace(/\/+$/, ""); } catch { return ""; } }));
+  // Only data pages you reach from the menu get a copy, keyed by account, page and query (semester).
+  function pageKey(href) {
+    let u; try { u = new URL(href, location.href); } catch { return ""; }
+    if (u.origin !== location.origin || !me || !SAFE.test(u.pathname)) return "";
+    const r = routeOf(u.pathname), path = u.pathname.toLowerCase().replace(/\/+$/, "");
+    if (!r || (r[0] !== "home" && !navPaths().has(path))) return "";
+    const q = [...u.searchParams].map(([k, v]) => [k.toLowerCase(), v]).sort().map(([k, v]) => `${k}=${v}`).join("&");
+    return `${me}|${r[0]}|${q}`;
+  }
+  const pageIdx = () => DB.fxPageIdx || {};
+  // The best copy for a link: the same query, else (a link with no query, like the menu's) the newest of that page.
+  function copyFor(href) {
+    const key = pageKey(href); if (!key) return null;
+    const idx = pageIdx(); if (idx[key]) return { key, ...idx[key] };
+    if (!key.endsWith("|")) return null;
+    const pre = key.slice(0, key.lastIndexOf("|") + 1);
+    const best = Object.entries(idx).filter(([k]) => k.startsWith(pre)).sort((a, b) => b[1].at - a[1].at)[0];
+    return best ? { key: best[0], ...best[1] } : null;
+  }
+  async function gzip(str) {
+    const buf = new Uint8Array(await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+    let out = ""; for (let i = 0; i < buf.length; i += 0x8000) out += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return btoa(out);
+  }
+  const gunzip = (b64) => new Response(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+  const hashStr = (str) => { let x = 2166136261; for (let i = 0; i < str.length; i += 7) x = Math.imul(x ^ str.charCodeAt(i), 16777619); return (x >>> 0).toString(36) + str.length.toString(36); };
+  // Personal numbers never go into a copy.
+  const scrub = (html) => html.replace(/\b\d{5}-?\d{7}-?\d\b/g, "•••••").replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "•••@•••").replace(/(\+92[-\s]?|\b0)3\d{2}[-\s]?\d{7}\b/g, "••••");
+  function strip(rootEl) {
+    rootEl.querySelectorAll("script, noscript, iframe, object, embed, link, meta, base, template, input[type=hidden], #fx-gpa, .fx-hidden, .fx-saved-chip").forEach((n) => n.remove());
+    for (const el of rootEl.querySelectorAll("*")) for (const a of [...el.attributes]) {
+      if (/^on/i.test(a.name) || (/^(href|src|action|formaction|xlink:href)$/i.test(a.name) && /^\s*javascript:/i.test(a.value))) el.removeAttribute(a.name);
+    }
+  }
+  async function snapshot(force) {
+    if (savedView || !content || !root.classList.contains("fx") || !me || document.prerendering) return;
+    const key = pageKey(location.href); if (!key) return;
+    if (!force && Date.now() - snapAt < 2000) return; snapAt = Date.now();
+    try {
+      const clone = content.cloneNode(true), live = $$("canvas", content);
+      $$("canvas", clone).forEach((c, i) => { try { c.replaceWith(h("img", { class: c.getAttribute("class") || "", src: live[i].toDataURL(), alt: "" })); } catch { c.remove(); } });
+      strip(clone);
+      const html = scrub(clone.innerHTML), sig = hashStr(html), idx = Object.assign({}, pageIdx()), old = idx[key];
+      if (old && old.sig === sig) { idx[key] = { ...old, at: Date.now() }; dbSet({ fxPageIdx: idx }); return; }
+      const data = await gzip(html);
+      if (savedView) return;
+      idx[key] = { at: Date.now(), n: data.length, sig, t: document.title.replace(/ · Flex\+$/, "") };
+      // Oldest copies go first once there are too many or they take too much room.
+      const order = Object.entries(idx).sort((a, b) => b[1].at - a[1].at), drop = [];
+      let total = 0; order.forEach(([k, v], i) => { total += v.n || 0; if (i >= PAGE_MAX || total > PAGE_BYTES) { drop.push(k); delete idx[k]; } });
+      chrome.storage.local.set({ ["fxPage:" + key]: data });
+      if (drop.length) chrome.storage.local.remove(drop.map((k) => "fxPage:" + k));
+      dbSet({ fxPageIdx: idx });
+    } catch (e) { console.warn("[Flex+] page copy", e); }
+  }
+  const navLabel = (href) => { const r = routeOf(pathOf(href)); return r ? r[2] : "page"; };
+  // How long Flex usually takes to answer for each page (learned on this device), for the progress line.
+  function learnSpeed() {
+    const ne = performance.getEntriesByType("navigation")[0];
+    if (!ne || !page || ne.activationStart > 0 || !(ne.responseStart > 0) || ne.type === "back_forward") return;
+    const ms = ne.responseStart - ne.startTime, all = Object.assign({}, DB.fxNavMs), old = all[page];
+    if (!(ms > 0 && ms < 120000)) return;
+    all[page] = Math.round(old ? old * 0.7 + ms * 0.3 : ms); dbSet({ fxNavMs: all });
+  }
+  // The page that loaded after a saved copy says so once, then forgets.
+  function sayFresh() {
+    let was = null; try { was = JSON.parse(sessionStorage.getItem("fxFromCopy") || "null"); sessionStorage.removeItem("fxFromCopy"); } catch {}
+    if (!was || Date.now() - was.at > 180000 || was.route !== page) return;
+    const title = $(".fx-page-title", content); if (!title) return;
+    const chip = h("span", { class: "fx-saved-chip fx-saved-fresh", "data-fx-own": "" }, icon("check"), h("span", { text: "Up to date" }));
+    title.after(chip); setTimeout(() => chip.classList.add("fx-out"), 2600); setTimeout(() => chip.remove(), 3200);
+  }
+
+  function watchNav() {
+    learnSpeed(); sayFresh();
+    setTimeout(() => (window.requestIdleCallback || setTimeout)(() => snapshot(true)), 4000);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && snapshot());
+    window.addEventListener("pageshow", (e) => { if (e.persisted) { navDone(); restoreView(); } });
+    const N = window.navigation; if (!N || !N.addEventListener) return;
+    N.addEventListener("navigate", (e) => {
+      if (e.hashChange || (e.destination && e.destination.sameDocument) || typeof e.downloadRequest === "string" || e.formData) return;
+      let u; try { u = new URL(e.destination.url); } catch { return; }
+      if (u.origin !== location.origin) return;
+      snapshot(true);
+      const r = routeOf(u.pathname), path = u.pathname.toLowerCase().replace(/\/+$/, "");
+      if (!r || (r[0] !== "home" && !navPaths().has(path))) return; // a download or an action: the portal's own loader
+      navStart(u.href, e.navigationType);
+    });
+  }
+
+  function navStart(href, type) {
+    navDone(true);
+    const p = { href, type, t0: performance.now(), copy: type === "reload" ? null : copyFor(href), est: 0 };
+    const usual = (DB.fxNavMs || {})[(routeOf(pathOf(href)) || [])[0]]; if (usual >= 500) p.est = usual;
+    navPend = p; root.classList.add("fx-navving");
+    p.timer = setTimeout(() => navPend === p && showLoader(p), 320);
+  }
+  function navDone(keepView) {
+    if (navPend) clearTimeout(navPend.timer);
+    navPend = null; root.classList.remove("fx-navving");
+    if (navUi) { navUi.stop(); navUi = null; }
+    if (!keepView) setChip(null);
+  }
+
+  function showLoader(p) {
+    const label = navLabel(p.href), copy = p.copy;
+    const time = h("span", { class: "fx-nav-time", text: "0.0 s" }), msg = h("span", { class: "fx-nav-msg", text: p.est ? `Usually about ${fmt(p.est / 1000, 1)} s` : "Asking Flex" });
+    const fill = h("i", { class: "fx-nav-fill" });
+    const viewBtn = copy ? h("button", { type: "button", class: "fx-nav-btn fx-nav-main", onclick: () => viewCopy(p) },
+      pixelFire("fx-nav-fire", 7, 11, 0.6, 0.12, BLUE_PAL), h("span", { text: "View saved copy" }), h("small", { text: ago(copy.at) }), h("kbd", { text: "V" })) : null;
+    const stopBtn = h("button", { type: "button", class: "fx-nav-btn", onclick: () => navStop() }, h("span", { text: "Stop" }), h("kbd", { text: "Esc" }));
+    const card = h("div", { class: "fx-nav-card", role: "status", "aria-live": "polite" },
+      h("div", { class: "fx-nav-top" },
+        h("span", { class: "fx-nav-icon" }, icon((routeOf(pathOf(p.href)) || [])[0] || "other"), h("i", { class: "fx-nav-orbit" })),
+        h("span", { class: "fx-nav-text" }, h("b", { text: (p.type === "reload" ? "Reloading " : "Opening ") + label }), msg), time),
+      h("span", { class: "fx-nav-bar" }, fill),
+      h("div", { class: "fx-nav-actions" }, viewBtn, stopBtn));
+    const box = h("div", { id: "fx-nav", "data-fx-own": "" }, card);
+    document.body.append(box);
+    const key = (e) => {
+      if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "Escape") { e.preventDefault(); navStop(); }
+      else if ((e.key === "v" || e.key === "V") && copy && !box.classList.contains("fx-nav-min")) { e.preventDefault(); viewCopy(p); }
+    };
+    document.addEventListener("keydown", key, true);
+    let raf = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const t = (performance.now() - p.t0) / 1000, est = (p.est || 2500) / 1000;
+      time.textContent = fmt(t, 1) + " s";
+      // Eases toward 92% around the usual time, then creeps; it never claims to be done.
+      const k = 1 - Math.exp(-t / (est * 0.85)); fill.style.transform = `scaleX(${Math.min(0.97, 0.04 + k * 0.88 + Math.max(0, t - est * 2) * 0.002)})`;
+      const m = t > 25 ? "Flex isn't answering. Stop, or keep waiting." : t > Math.max(6, est * 2.5) ? "Slower than usual. Flex is busy." : p.est ? `Usually about ${fmt(est, 1)} s` : t > 2 ? "Still waiting on Flex" : "Asking Flex";
+      if (msg.textContent !== m) msg.textContent = m;
+      if (savedView) setChipTime(t);
+    };
+    tick();
+    navUi = { box, card, stop() { cancelAnimationFrame(raf); document.removeEventListener("keydown", key, true); box.remove(); } };
+    requestAnimationFrame(() => box.classList.add("fx-in"));
+  }
+
+  // The browser keeps loading; this only stops waiting and puts the page you were on back.
+  function navStop() {
+    try { window.stop(); } catch {}
+    const ov = $("#overlay23"); if (ov) ov.style.display = "none";
+    try { sessionStorage.removeItem("fxFromCopy"); } catch {}
+    navDone(); restoreView();
+  }
+
+  async function viewCopy(p) {
+    if (navPend !== p || !p.copy) return;
+    let html = "";
+    try { const r = await chrome.storage.local.get("fxPage:" + p.copy.key); html = r && r["fxPage:" + p.copy.key] ? await gunzip(r["fxPage:" + p.copy.key]) : ""; } catch {}
+    if (navPend !== p) return;   // Flex answered, or you went somewhere else
+    if (!html) { const b = $(".fx-nav-main", navUi && navUi.card); if (b) { b.disabled = true; b.replaceChildren(h("span", { text: "No saved copy" })); } return; }
+    const doc = new DOMParser().parseFromString(`<div id="fx-copy">${html}</div>`, "text/html"), body = doc.getElementById("fx-copy");
+    strip(body);
+    if (gpaOpen()) closeGpa(true);
+    if (!savedView) savedView = { nodes: [...content.childNodes], y: scrollY, title: document.title, page };
+    content.replaceChildren(...[...body.childNodes].map((n) => document.adoptNode(n)));
+    page = (routeOf(pathOf(p.href)) || [])[0] || page;
+    document.title = `${navLabel(p.href)} · saved copy`;
+    buildDock(dockUser);
+    window.scrollTo(0, 0);
+    setChip(p);
+    try { sessionStorage.setItem("fxFromCopy", JSON.stringify({ route: page, at: Date.now() })); } catch {}
+    if (navUi) navUi.box.classList.add("fx-nav-min");
+  }
+  function restoreView() {
+    if (!savedView) return;
+    const v = savedView; savedView = null;
+    content.replaceChildren(...v.nodes);
+    page = v.page; document.title = v.title; buildDock(dockUser);
+    window.scrollTo(0, v.y); setChip(null);
+  }
+
+  // The note beside the page title and the blue fire on the tab, while a saved copy is on screen.
+  let chipEl = null, favTimer = 0, favLinks = null;
+  function setChip(p) {
+    if (chipEl) { chipEl.remove(); chipEl = null; }
+    clearInterval(favTimer); favTimer = 0;
+    if (favLinks) { $("#fx-fav")?.remove(); favLinks.forEach((l) => l.setAttribute("rel", l.dataset.fxRel)); favLinks = null; }
+    if (!p || !savedView) return;
+    const when = h("span", { class: "fx-saved-time", text: "" });
+    chipEl = h("span", { class: "fx-saved-chip", "data-fx-own": "", role: "status", title: "This is the copy Flex+ saved last time. The live page replaces it as soon as Flex answers." },
+      pixelFire("fx-saved-fire", 7, 11, 0.6, 0.12, BLUE_PAL), h("span", { text: `Saved copy · ${ago(p.copy.at)}` }), h("i", { class: "fx-saved-dot" }), h("span", { class: "fx-saved-wait", text: "Updating when Flex loads" }), when,
+      h("button", { type: "button", class: "fx-saved-x", "aria-label": "Stop loading and go back", title: "Stop loading and go back", onclick: () => navStop() }, icon("left")));
+    chipEl.__when = when;
+    const title = $(".fx-page-title", content);
+    if (title) title.after(chipEl); else content.prepend(chipEl);
+    // Tab icon: a small blue fire, drawn into the favicon a few times a second.
+    favLinks = $$("link[rel~='icon']"); favLinks.forEach((l) => { l.dataset.fxRel = l.getAttribute("rel"); l.setAttribute("rel", "fx-off"); });
+    const link = h("link", { id: "fx-fav", rel: "icon", type: "image/png" }); document.head.append(link);
+    const cv = document.createElement("canvas"); cv.width = cv.height = 32;
+    const f = { W: 8, H: 11, buf: new Uint8Array(88), src: Float32Array.from({ length: 8 }, (_, x) => { const d = Math.abs(x - 3.5) / (3.5 * 0.7 + 0.5); return Math.max(0, 1 - d * d); }), sparks: 0.15, pal: BLUE_PAL };
+    f.ctx = document.createElement("canvas").getContext("2d"); f.ctx.canvas.width = 8; f.ctx.canvas.height = 11; f.img = f.ctx.createImageData(8, 11);
+    for (let i = 0; i < 22; i++) stepFire(f);
+    const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
+    const paint = () => { stepFire(f); drawFire(f); g.clearRect(0, 0, 32, 32); g.drawImage(f.ctx.canvas, 0, 0, 8, 11, 3, -2, 26, 36); link.href = cv.toDataURL("image/png"); };
+    paint(); if (!calm()) favTimer = setInterval(paint, 180);
+  }
+  const setChipTime = (t) => { if (chipEl && chipEl.__when) { const s = ` · ${Math.floor(t)} s`; if (chipEl.__when.textContent !== s) chipEl.__when.textContent = s; } };
 
   /* ---------------------------------------------------------------- Speed: open pages before the click
      Chrome's Speculation Rules prerender a portal page while the pointer rests on its link (dock, palette, tiles), so
