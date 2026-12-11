@@ -286,9 +286,15 @@ if (plan === "v113") {
   const hero = () => ev(`document.querySelector('.fx-gpa-hero').innerText.replace(/\\n/g, ' / ')`);
   const cards = () => ev(`[...document.querySelectorAll('.fx-gl-row')].map(c => c.querySelector('.fx-gl-code').textContent + ' ' + c.querySelector('.fx-gs-letter').textContent + (c.classList.contains('fx-gl-pinned') ? '*' : '') + ' ' + c.querySelector('.fx-gl-pct').textContent + ' ' + c.querySelector('.fx-gl-cr').textContent + 'cr «' + c.querySelector('.fx-gl-line').textContent + '»').join('\\n')`);
   log.push("hero: " + await hero()); log.push(await cards());
+  // Alignment: left edges that should match, column edges of the header against the rows, and row heights.
+  log.push("align: " + await ev(`JSON.stringify((() => { const L = (e) => e ? Math.round(e.getBoundingClientRect().left) : null, R = (e) => e ? Math.round(e.getBoundingClientRect().right) : null, q = (s, r = document) => r.querySelector(s);
+    const row = q('.fx-gl-row'), head = q('.fx-gl-head');
+    return { heroLabels: [...document.querySelectorAll('.fx-gh-label')].map(L), heroFigBottoms: [...document.querySelectorAll('.fx-gh-num, .fx-gh-num2, .fx-gh-step')].map((e) => Math.round(e.getBoundingClientRect().bottom)), heroSubTops: [...document.querySelectorAll('.fx-gh-col > .fx-gh-sub')].map((e) => Math.round(e.getBoundingClientRect().top)),
+      listTitle: L(q('.fx-gpa-list .fx-card-title')), headCols: [...head.children].map((e) => [L(e), R(e)]), rowCols: [L(q('.fx-gl-name', row)), L(q('.fx-gl-bar', row)), R(q('.fx-gl-pct', row)), R(q('.fx-gl-cr', row)), [L(q('.fx-gs', row)), R(q('.fx-gs', row))], L(q('.fx-gl-more', row))],
+      rowHeights: [...document.querySelectorAll('.fx-gl-main')].map((e) => Math.round(e.getBoundingClientRect().height)), steppers: [...document.querySelectorAll('.fx-gs')].map((e) => Math.round(e.getBoundingClientRect().width)).filter((v, i, a) => a.indexOf(v) === i) }; })())`));
   const setIn = (sel, v) => ev(`(() => { const i = document.querySelector(${JSON.stringify(sel)}); i.value = ${JSON.stringify(String(v))}; i.dispatchEvent(new Event('change')); return 1; })()`);
   // Plan: one grade up on the 2nd course, one up then back to projected on the 3rd, two up on the 5th, and open Adjust on the 3rd.
-  const stepG = (i, dir) => ev(`document.querySelectorAll('.fx-gl-row')[${i}].querySelectorAll('.fx-gs-btn')[${dir > 0 ? 1 : 0}].click()`);
+  const stepG = (i, dir) => ev(`document.querySelectorAll('.fx-gl-row')[${i}].querySelectorAll('.fx-step-btn')[${dir > 0 ? 1 : 0}].click()`);
   await stepG(1, 1); await sleep(300);
   await stepG(2, 1); await sleep(300); await stepG(2, -1); await sleep(300);
   await stepG(4, 1); await sleep(300); await stepG(4, 1); await sleep(300);

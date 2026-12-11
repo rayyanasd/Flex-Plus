@@ -1336,7 +1336,7 @@
         h("div", { class: "fx-gh-col" }, h("span", { class: "fx-gh-label", text: "CGPA after this semester" }),
           h("div", { class: "fx-gh-fig" }, cgAfter, cgDelta), h("span", { class: "fx-gh-sub" }, h("span", { text: "Now " }), cgNow)),
         h("div", { class: "fx-gh-col fx-gh-aim" }, h("span", { class: "fx-gh-label", text: "Goal CGPA" }),
-          h("div", { class: "fx-gh-step" }, h("button", { type: "button", "aria-label": "Lower goal", text: "−", onclick: () => stepT(-0.05) }), tIn, h("button", { type: "button", "aria-label": "Raise goal", text: "+", onclick: () => stepT(0.05) })),
+          h("div", { class: "fx-step fx-gh-step" }, h("button", { type: "button", class: "fx-step-btn", "aria-label": "Lower goal", text: "−", onclick: () => stepT(-0.05) }), tIn, h("button", { type: "button", class: "fx-step-btn", "aria-label": "Raise goal", text: "+", onclick: () => stepT(0.05) })),
           tSay)));
 
     // Courses: one list, one row per course, read like a GPA calculator (course, credits, where it stands, grade).
@@ -1347,13 +1347,14 @@
       const pct = h("b", { class: "fx-gl-pct" }), crEl = h("span", { class: "fx-gl-cr" }), line = h("span", { class: "fx-gl-line" });
       const bar = h("div", { class: "fx-gl-bar" }, h("i", { class: "fx-gc-got" }), h("i", { class: "fx-gc-proj" }), h("u", { class: "fx-gc-cut" }));
       // Grade stepper: shows where the course is headed; the arrows plan a grade, the dot puts it back.
-      const letter = h("b", { class: "fx-gs-letter" }), pts = h("span", { class: "fx-gs-pts" });
+      const letter = h("b", { class: "fx-gs-letter" }), pts = null;
       const step = (d) => { const c = cells.get(r.code); const cur = c.shown; const opts = c.ladder; const k = opts.indexOf(cur); const nx = k < 0 ? (opts.includes("B") ? "B" : opts[opts.length >> 1]) : opts[clamp(k + d, 0, opts.length - 1)];
         if (!nx || nx === cur) return; edit(r.code, { grade: nx === c.auto ? undefined : nx }); };
-      const down = h("button", { type: "button", class: "fx-gs-btn", "aria-label": `Plan a lower grade for ${r.code}`, onclick: () => step(-1) }, icon("chevron"));
-      const up = h("button", { type: "button", class: "fx-gs-btn", "aria-label": `Plan a higher grade for ${r.code}`, onclick: () => step(1) }, icon("chevron"));
-      const undo = h("button", { type: "button", class: "fx-gs-undo", title: "Back to the projected grade", "aria-label": `Clear the planned grade for ${r.code}`, onclick: () => edit(r.code, { grade: undefined }) }, icon("close"));
-      const stepper = h("div", { class: "fx-gs", role: "group", "aria-label": `Grade for ${r.code}` }, down, h("span", { class: "fx-gs-val", "aria-live": "polite" }, letter, pts), up);
+      const down = h("button", { type: "button", class: "fx-step-btn", "aria-label": `Plan a lower grade for ${r.code}`, text: "−", onclick: () => step(-1) });
+      const up = h("button", { type: "button", class: "fx-step-btn", "aria-label": `Plan a higher grade for ${r.code}`, text: "+", onclick: () => step(1) });
+      // The grade itself: tap a planned (solid) grade to go back to the projected one.
+      const undo = h("button", { type: "button", class: "fx-gs-val", "aria-live": "polite", onclick: () => edit(r.code, { grade: undefined }) }, letter);
+      const stepper = h("div", { class: "fx-step fx-gs", role: "group", "aria-label": `Grade for ${r.code}` }, down, undo, up);
       const mca = chip("Class avg", r.edited.mca, isFinite(r.cls) ? fmt(r.cls, 0) : "–", (v) => edit(r.code, { mca: v }), { unit: "%", aria: `Class average for ${r.code}` });
       const adjust = h("div", { class: "fx-gl-adjust", hidden: "" }, h("div", { class: "fx-gchips" },
         toggle([["relative", "Relative"], ["absolute", "Absolute"]], r.scheme, (v) => edit(r.code, { scheme: v }), `Grading for ${r.code}`),
@@ -1369,14 +1370,14 @@
           h("div", { class: "fx-gl-course" }, h("span", { class: "fx-gl-name", text: r.name, title: r.name }), h("span", { class: "fx-gl-sub" }, h("span", { class: "fx-gl-code", text: r.code }), line)),
           h("div", { class: "fx-gl-now" }, bar, pct),
           crEl,
-          h("div", { class: "fx-gl-grade" }, stepper, undo),
+          stepper,
           more),
         adjust);
       cells.set(r.code, { el, letter, pts, bar, line, pct, crEl, down, up, undo, mca, shown: null, auto: null, ladder: LADDER });
       list.append(el);
     });
     const grid = h("section", { class: "fx-card fx-gpa-list fx-rise", style: { "--i": 1 }, "data-fx-own": "" },
-      h("div", { class: "fx-card-head" }, h("div", { class: "fx-card-title", text: "This semester" }), h("div", { class: "fx-card-meta" }, h("span", { class: "fx-gl-hint", text: "Use the arrows to plan a grade" }))),
+      h("div", { class: "fx-card-head" }, h("div", { class: "fx-card-title", text: "This semester" }), null),
       h("div", { class: "fx-card-body fx-gl-body" }, headRow, list));
 
     // Assumptions: FAST's policy unless you say otherwise.
@@ -1409,7 +1410,8 @@
         const auto = has ? M.grade(r.pct, r.scheme, r.mca, r.opts) : null, pinned = r.grade;
         c.el.classList.toggle("fx-gl-off", !r.include);
         c.el.classList.toggle("fx-gl-pinned", !!pinned);
-        c.letter.textContent = gr || "–"; c.pts.textContent = gr ? fmt(M.POINTS[gr], 2) : "";
+        c.letter.textContent = gr || "–";
+        c.undo.disabled = !pinned; c.undo.title = pinned ? `Planned. Tap to go back to ${auto || "the projection"}` : gr ? `${gr} · ${fmt(M.POINTS[gr], 2)} points` : "";
         c.crEl.textContent = fmt(r.cr, 0);
         c.crEl.title = `${fmt(r.cr, 0)} credit${r.cr === 1 ? "" : "s"} · ${r.scheme === "relative" ? "relative" : "absolute"} grading${r.replaces ? ` · replaces your ${r.replaces.grade}` : ""}`;
         // The grades this course's table has, so the arrows never land on one that can't happen.
@@ -1419,7 +1421,6 @@
         const k = c.ladder.indexOf(c.shown);
         c.down.disabled = !c.shown || k <= 0; c.up.disabled = k < 0 ? !c.ladder.length : k >= c.ladder.length - 1;
         if (!c.shown) { c.up.disabled = false; c.down.disabled = true; }
-        c.undo.hidden = !pinned;
         // Bar: marks secured, where you're projected to end, and the line the planned or next grade needs.
         const left = r.weighted ? Math.max(0, 100 - r.done) : 100, earned = r.weighted && isFinite(r.earned) ? r.earned : 0;
         const target = pinned || (auto && c.ladder[c.ladder.indexOf(auto) + 1]) || null, cut = target ? gradeCut(r, target) + (r.scale || 0) : NaN;
