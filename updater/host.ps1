@@ -4,7 +4,7 @@
 # downloads from or where it writes.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$URL = 'https://github.com/rayyanasd/flex-plus/archive/refs/heads/main.zip'
+$URL = 'https://github.com/rayyanasd/Flex-Plus/archive/refs/heads/main.zip'
 $stdin = [Console]::OpenStandardInput(); $stdout = [Console]::OpenStandardOutput()
 
 function Read-Msg {

@@ -2695,7 +2695,7 @@
      the click shows it at once. Only pages that just show data are listed; anything that changes something is left out. */
   const SAFE = /^\/(home(\/index)?)?\/?$|^\/student\/(studentattendance|studentmarks|transcript|gradereport|tentativestudyplan|studentplorpt|challan)|^\/consolidatedfeereport/i;
   /* Update alerts: reads the version in the public repo's manifest at most every 6 hours (no cookies, nothing sent). */
-  const UPDATE_SRC = "https://raw.githubusercontent.com/rayyanasd/flex-plus/main/manifest.json";
+  const UPDATE_SRC = "https://raw.githubusercontent.com/rayyanasd/Flex-Plus/main/manifest.json";
   const myVersion = () => { try { return chrome.runtime.getManifest().version; } catch { return "0"; } };
   const newerThan = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
     for (let i = 0; i < Math.max(x.length, y.length); i++) { const d = (x[i] || 0) - (y[i] || 0); if (d) return d > 0; } return false; };
@@ -2732,7 +2732,7 @@
         if (calmPage) setTimeout(() => location.reload(), 1800);
         return;
       }
-      if (r && r.missing) dbSet({ fxHelper: false });
+      if (r && r.missing) { dbSet({ fxHelper: false }); dbDel(["fxUpdTry"]); } // no helper yet: try again once it is set up
       buildDock(dockUser);
     });
   }

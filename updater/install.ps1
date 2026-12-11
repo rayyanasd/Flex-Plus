@@ -6,16 +6,30 @@ $id = $env:FX_ID
 if ($id -notmatch '^[a-p]{32}$') { Write-Host 'Missing the Flex+ extension id. Download the setup again from Flex+ Settings.'; exit 1 }
 Write-Host "Setting up automatic updates for Flex+ ($id)..."
 
-# The folder: Chrome records where each unpacked extension is loaded from in its Preferences files.
+# The folder: Chrome records where each unpacked extension is loaded from in each profile's Preferences files
+# (User Data\Default, User Data\Profile 1, ...). Only those two files are read, shared, so a running browser is fine.
+function Read-Shared($file) {
+  try {
+    $fs = New-Object IO.FileStream($file, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try { return (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+  } catch { return '' }
+}
 $found = @()
 $roots = @("$env:LOCALAPPDATA\Google\Chrome\User Data", "$env:LOCALAPPDATA\Microsoft\Edge\User Data", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data")
 foreach ($root in $roots) {
   if (-not (Test-Path -LiteralPath $root)) { continue }
-  foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -Depth 1 -File -Include 'Preferences', 'Secure Preferences' -ErrorAction SilentlyContinue) {
-    $t = [IO.File]::ReadAllText($f.FullName); $i = $t.IndexOf('"' + $id + '":{')
-    if ($i -lt 0) { continue }
-    $m = [regex]::Match($t.Substring($i, [Math]::Min(60000, $t.Length - $i)), '"path":"([A-Za-z]:\\\\[^"]+)"')
-    if ($m.Success) { $found += ($m.Groups[1].Value -replace '\\\\', '\') }
+  foreach ($d in @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue)) {
+    foreach ($name in 'Secure Preferences', 'Preferences') {
+      $f = Join-Path $d.FullName $name
+      if (-not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+      $t = Read-Shared $f; $i = $t.IndexOf('"' + $id + '":{')
+      if ($i -lt 0) { continue }
+      # Only this extension's own entry: stop at the next extension id.
+      $rest = $t.Substring($i + 36); $next = [regex]::Match($rest, '"[a-p]{32}":\{')
+      if ($next.Success) { $rest = $rest.Substring(0, $next.Index) }
+      $m = [regex]::Match($rest, '"path":\s*"([A-Za-z]:\\\\[^"]+)"')
+      if ($m.Success) { $found += ($m.Groups[1].Value -replace '\\\\', '\') }
+    }
   }
 }
 $path = $found | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'manifest.json') } | Select-Object -First 1
