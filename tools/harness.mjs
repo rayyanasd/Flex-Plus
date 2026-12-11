@@ -319,7 +319,7 @@ if (plan === "v115") {
   log.push("loop check (page loads in 6 s idle): " + JSON.stringify(Object.fromEntries(Object.keys(served).map((k) => [k, served[k] - (mid[k] || 0)]).filter(([, v]) => v))) + " | during: " + JSON.stringify(Object.fromEntries(Object.keys(mid).map((k) => [k, mid[k] - (before[k] || 0)]).filter(([, v]) => v))));
   // Stop: back to the page you were on, and nothing loads afterwards.
   slowMs = 7000;
-  await at([[1000, `document.querySelector('#fx-nav .fx-pill-primary').click()`], [1800, Q("copy 2", copyState)], [2000, `document.querySelector('.fx-saved-x').click()`],
+  await at([[1000, `document.querySelector('#fx-nav .fx-pill-primary').click()`], [1800, Q("copy 2", copyState)], [2000, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`],
     [2500, Q("after stop", copyState)], [10000, Q("8 s after stop", copyState)]], "/Student/StudentAttendance?semid=20263");
   await sleep(2000); await shot("n-copy-att");
   await sleep(9000); slowMs = 0;

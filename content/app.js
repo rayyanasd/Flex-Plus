@@ -2542,14 +2542,6 @@
     } catch (e) { console.warn("[Flex+] page copy", e); }
   }
   const navLabel = (href) => { const r = routeOf(pathOf(href)); return r ? r[2] : "page"; };
-  // How long Flex usually takes to answer for each page (learned on this device), for the progress line.
-  function learnSpeed() {
-    const ne = performance.getEntriesByType("navigation")[0];
-    if (!ne || !page || ne.activationStart > 0 || !(ne.responseStart > 0) || ne.type === "back_forward") return;
-    const ms = ne.responseStart - ne.startTime, all = Object.assign({}, DB.fxNavMs), old = all[page];
-    if (!(ms > 0 && ms < 120000)) return;
-    all[page] = Math.round(old ? old * 0.7 + ms * 0.3 : ms); dbSet({ fxNavMs: all });
-  }
   // The page that loaded after a saved copy says so once, then forgets.
   function sayFresh() {
     let was = null; try { was = JSON.parse(sessionStorage.getItem("fxFromCopy") || "null"); sessionStorage.removeItem("fxFromCopy"); } catch {}
@@ -2560,7 +2552,7 @@
   }
 
   function watchNav() {
-    learnSpeed(); sayFresh();
+    sayFresh();
     setTimeout(() => (window.requestIdleCallback || setTimeout)(() => snapshot(true)), 4000);
     document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && snapshot());
     window.addEventListener("pageshow", (e) => { if (e.persisted) { navDone(); restoreView(); } });
@@ -2578,8 +2570,7 @@
 
   function navStart(href, type) {
     navDone(true);
-    const p = { href, type, t0: performance.now(), copy: type === "reload" ? null : copyFor(href), est: 0 };
-    const usual = (DB.fxNavMs || {})[(routeOf(pathOf(href)) || [])[0]]; if (usual >= 500) p.est = usual;
+    const p = { href, type, t0: performance.now(), copy: type === "reload" ? null : copyFor(href) };
     navPend = p; root.classList.add("fx-navving");
     p.timer = setTimeout(() => navPend === p && showLoader(p), 320);
   }
@@ -2591,16 +2582,11 @@
   }
 
   function showLoader(p) {
-    const label = navLabel(p.href), copy = p.copy;
-    const time = h("span", { class: "fx-nav-time", text: "0.0 s" }), msg = h("span", { class: "fx-nav-msg", text: "Asking Flex" });
-    const fill = h("i", { class: "fx-nav-fill" });
+    const copy = p.copy;
     const viewBtn = copy ? h("button", { type: "button", class: "fx-pill fx-pill-primary", title: `Saved ${ago(copy.at)} · V`, onclick: () => viewCopy(p) }, "View saved copy") : null;
     const stopBtn = h("button", { type: "button", class: "fx-pill", title: "Esc", onclick: () => navStop() }, "Stop");
-    const card = h("div", { class: "fx-nav-card", role: "status", "aria-live": "polite" },
-      h("span", { class: "fx-nav-icon" }, icon((routeOf(pathOf(p.href)) || [])[0] || "other")),
-      h("b", { class: "fx-nav-title", text: (p.type === "reload" ? "Reloading " : "Opening ") + label }),
-      h("span", { class: "fx-nav-sub" }, msg, h("i", { class: "fx-nav-dot" }), time),
-      h("span", { class: "fx-nav-bar" }, fill),
+    const card = h("div", { class: "fx-nav-card", role: "status", "aria-label": "Loading" },
+      h("span", { class: "fx-nav-spin", "aria-hidden": "true" }),
       h("div", { class: "fx-nav-actions" }, viewBtn, stopBtn));
     const box = h("div", { id: "fx-nav", "data-fx-own": "" }, card);
     document.body.append(box);
@@ -2610,19 +2596,7 @@
       else if ((e.key === "v" || e.key === "V") && copy && !box.classList.contains("fx-nav-min")) { e.preventDefault(); viewCopy(p); }
     };
     document.addEventListener("keydown", key, true);
-    let raf = 0;
-    const tick = () => {
-      raf = requestAnimationFrame(tick);
-      const t = (performance.now() - p.t0) / 1000, est = (p.est || 2500) / 1000;
-      time.textContent = fmt(t, 1) + " s";
-      // Eases toward 92% around the usual time, then creeps; it never claims to be done.
-      const k = 1 - Math.exp(-t / (est * 0.85)); fill.style.transform = `scaleX(${Math.min(0.97, 0.04 + k * 0.88 + Math.max(0, t - est * 2) * 0.002)})`;
-      const m = t > 25 ? "Flex isn't answering" : t > Math.max(6, est * 2.5) ? "Slower than usual" : p.est ? `Usually ${fmt(est, 1)} s` : t > 2 ? "Waiting on Flex" : "Asking Flex";
-      if (msg.textContent !== m) msg.textContent = m;
-      if (savedView) setChipTime(t);
-    };
-    tick();
-    navUi = { box, card, stop() { cancelAnimationFrame(raf); document.removeEventListener("keydown", key, true); box.remove(); } };
+    navUi = { box, card, stop() { document.removeEventListener("keydown", key, true); box.remove(); } };
     requestAnimationFrame(() => box.classList.add("fx-in"));
   }
 
@@ -2675,11 +2649,8 @@
     clearInterval(favTimer); favTimer = 0;
     if (favLinks) { $("#fx-fav")?.remove(); favLinks.forEach((l) => l.setAttribute("rel", l.dataset.fxRel)); favLinks = null; }
     if (!p || !savedView) return;
-    const when = h("span", { class: "fx-saved-time", text: "" });
-    chipEl = h("span", { class: "fx-saved-chip", "data-fx-own": "", role: "status", title: "This is the copy Flex+ saved last time. The live page replaces it as soon as Flex answers." },
-      h("span", { class: "fx-saved-tile" }, pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL)), h("span", { text: `Saved copy · ${ago(p.copy.at)}` }), h("i", { class: "fx-saved-dot" }), h("span", { class: "fx-saved-wait", text: "Updating when Flex loads" }), when,
-      h("button", { type: "button", class: "fx-saved-x", "aria-label": "Stop loading and go back", title: "Stop loading and go back", onclick: () => navStop() }, icon("left")));
-    chipEl.__when = when;
+    chipEl = h("span", { class: "fx-saved-chip", "data-fx-own": "", role: "status", title: `Saved ${ago(p.copy.at)}. The live page replaces it as soon as Flex answers (Esc stops loading).` },
+      h("span", { class: "fx-saved-tile" }, pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL)), h("b", { text: "Saved copy" }), h("span", { text: "Updates when Flex loads" }));
     const title = $(".fx-page-title", content);
     if (title) title.after(chipEl); else content.prepend(chipEl);
     // Tab icon: a small blue fire, drawn into the favicon a few times a second.
@@ -2702,7 +2673,6 @@
     };
     paint(); if (!calm()) favTimer = setInterval(paint, 180);
   }
-  const setChipTime = (t) => { if (chipEl && chipEl.__when) { const s = ` · ${Math.floor(t)} s`; if (chipEl.__when.textContent !== s) chipEl.__when.textContent = s; } };
 
   /* ---------------------------------------------------------------- Speed: open pages before the click
      Chrome's Speculation Rules prerender a portal page while the pointer rests on its link (dock, palette, tiles), so
