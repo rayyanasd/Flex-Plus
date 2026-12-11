@@ -2592,15 +2592,14 @@
 
   function showLoader(p) {
     const label = navLabel(p.href), copy = p.copy;
-    const time = h("span", { class: "fx-nav-time", text: "0.0 s" }), msg = h("span", { class: "fx-nav-msg", text: p.est ? `Usually about ${fmt(p.est / 1000, 1)} s` : "Asking Flex" });
+    const time = h("span", { class: "fx-nav-time", text: "0.0 s" }), msg = h("span", { class: "fx-nav-msg", text: "Asking Flex" });
     const fill = h("i", { class: "fx-nav-fill" });
-    const viewBtn = copy ? h("button", { type: "button", class: "fx-nav-btn fx-nav-main", onclick: () => viewCopy(p) },
-      pixelFire("fx-nav-fire", 7, 11, 0.6, 0.12, BLUE_PAL), h("span", { text: "View saved copy" }), h("small", { text: ago(copy.at) }), h("kbd", { text: "V" })) : null;
-    const stopBtn = h("button", { type: "button", class: "fx-nav-btn", onclick: () => navStop() }, h("span", { text: "Stop" }), h("kbd", { text: "Esc" }));
+    const viewBtn = copy ? h("button", { type: "button", class: "fx-pill fx-pill-primary", title: `Saved ${ago(copy.at)} · V`, onclick: () => viewCopy(p) }, "View saved copy") : null;
+    const stopBtn = h("button", { type: "button", class: "fx-pill", title: "Esc", onclick: () => navStop() }, "Stop");
     const card = h("div", { class: "fx-nav-card", role: "status", "aria-live": "polite" },
-      h("div", { class: "fx-nav-top" },
-        h("span", { class: "fx-nav-icon" }, icon((routeOf(pathOf(p.href)) || [])[0] || "other"), h("i", { class: "fx-nav-orbit" })),
-        h("span", { class: "fx-nav-text" }, h("b", { text: (p.type === "reload" ? "Reloading " : "Opening ") + label }), msg), time),
+      h("span", { class: "fx-nav-icon" }, icon((routeOf(pathOf(p.href)) || [])[0] || "other")),
+      h("b", { class: "fx-nav-title", text: (p.type === "reload" ? "Reloading " : "Opening ") + label }),
+      h("span", { class: "fx-nav-sub" }, msg, h("i", { class: "fx-nav-dot" }), time),
       h("span", { class: "fx-nav-bar" }, fill),
       h("div", { class: "fx-nav-actions" }, viewBtn, stopBtn));
     const box = h("div", { id: "fx-nav", "data-fx-own": "" }, card);
@@ -2618,7 +2617,7 @@
       time.textContent = fmt(t, 1) + " s";
       // Eases toward 92% around the usual time, then creeps; it never claims to be done.
       const k = 1 - Math.exp(-t / (est * 0.85)); fill.style.transform = `scaleX(${Math.min(0.97, 0.04 + k * 0.88 + Math.max(0, t - est * 2) * 0.002)})`;
-      const m = t > 25 ? "Flex isn't answering. Stop, or keep waiting." : t > Math.max(6, est * 2.5) ? "Slower than usual. Flex is busy." : p.est ? `Usually about ${fmt(est, 1)} s` : t > 2 ? "Still waiting on Flex" : "Asking Flex";
+      const m = t > 25 ? "Flex isn't answering" : t > Math.max(6, est * 2.5) ? "Slower than usual" : p.est ? `Usually ${fmt(est, 1)} s` : t > 2 ? "Waiting on Flex" : "Asking Flex";
       if (msg.textContent !== m) msg.textContent = m;
       if (savedView) setChipTime(t);
     };
@@ -2640,7 +2639,7 @@
     let html = "";
     try { const r = await chrome.storage.local.get("fxPage:" + p.copy.key); html = r && r["fxPage:" + p.copy.key] ? await gunzip(r["fxPage:" + p.copy.key]) : ""; } catch {}
     if (navPend !== p) return;   // Flex answered, or you went somewhere else
-    if (!html) { const b = $(".fx-nav-main", navUi && navUi.card); if (b) { b.disabled = true; b.replaceChildren(h("span", { text: "No saved copy" })); } return; }
+    if (!html) { const b = $(".fx-pill-primary", navUi && navUi.card); if (b) { b.disabled = true; b.replaceChildren(h("span", { text: "No saved copy" })); } return; }
     const doc = new DOMParser().parseFromString(`<div id="fx-copy">${html}</div>`, "text/html"), body = doc.getElementById("fx-copy");
     strip(body);
     if (gpaOpen()) closeGpa(true);
@@ -2648,11 +2647,18 @@
     content.replaceChildren(...[...body.childNodes].map((n) => document.adoptNode(n)));
     page = (routeOf(pathOf(p.href)) || [])[0] || page;
     document.title = `${navLabel(p.href)} · saved copy`;
-    buildDock(dockUser);
+    buildDock(dockUser); blueDock();
     window.scrollTo(0, 0);
     setChip(p);
     try { sessionStorage.setItem("fxFromCopy", JSON.stringify({ route: page, at: Date.now() })); } catch {}
     if (navUi) navUi.box.classList.add("fx-nav-min");
+  }
+  // The dock tile of the page on screen burns blue, the same fire as new marks but cold.
+  function blueDock() {
+    const item = $(`#fx-dock .fx-dock-item[data-key="${page}"]`), face = item && $(".fx-dock-face", item); if (!face) return;
+    $(".fx-dock-fire", face)?.remove();
+    item.classList.remove("fx-fire"); item.classList.add("fx-fire", "fx-fire-blue");
+    face.prepend(pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL));
   }
   function restoreView() {
     if (!savedView) return;
@@ -2671,7 +2677,7 @@
     if (!p || !savedView) return;
     const when = h("span", { class: "fx-saved-time", text: "" });
     chipEl = h("span", { class: "fx-saved-chip", "data-fx-own": "", role: "status", title: "This is the copy Flex+ saved last time. The live page replaces it as soon as Flex answers." },
-      pixelFire("fx-saved-fire", 7, 11, 0.6, 0.12, BLUE_PAL), h("span", { text: `Saved copy · ${ago(p.copy.at)}` }), h("i", { class: "fx-saved-dot" }), h("span", { class: "fx-saved-wait", text: "Updating when Flex loads" }), when,
+      h("span", { class: "fx-saved-tile" }, pixelFire("fx-dock-fire", 14, 14, 1, 0.3, BLUE_PAL)), h("span", { text: `Saved copy · ${ago(p.copy.at)}` }), h("i", { class: "fx-saved-dot" }), h("span", { class: "fx-saved-wait", text: "Updating when Flex loads" }), when,
       h("button", { type: "button", class: "fx-saved-x", "aria-label": "Stop loading and go back", title: "Stop loading and go back", onclick: () => navStop() }, icon("left")));
     chipEl.__when = when;
     const title = $(".fx-page-title", content);
@@ -2680,11 +2686,20 @@
     favLinks = $$("link[rel~='icon']"); favLinks.forEach((l) => { l.dataset.fxRel = l.getAttribute("rel"); l.setAttribute("rel", "fx-off"); });
     const link = h("link", { id: "fx-fav", rel: "icon", type: "image/png" }); document.head.append(link);
     const cv = document.createElement("canvas"); cv.width = cv.height = 32;
-    const f = { W: 8, H: 11, buf: new Uint8Array(88), src: Float32Array.from({ length: 8 }, (_, x) => { const d = Math.abs(x - 3.5) / (3.5 * 0.7 + 0.5); return Math.max(0, 1 - d * d); }), sparks: 0.15, pal: BLUE_PAL };
-    f.ctx = document.createElement("canvas").getContext("2d"); f.ctx.canvas.width = 8; f.ctx.canvas.height = 11; f.img = f.ctx.createImageData(8, 11);
-    for (let i = 0; i < 22; i++) stepFire(f);
-    const g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
-    const paint = () => { stepFire(f); drawFire(f); g.clearRect(0, 0, 32, 32); g.drawImage(f.ctx.canvas, 0, 0, 8, 11, 3, -2, 26, 36); link.href = cv.toDataURL("image/png"); };
+    const f = { W: 14, H: 14, buf: new Uint8Array(196), src: Float32Array.from({ length: 14 }, (_, x) => { const d = Math.abs(x - 6.5) / (6.5 + 0.5); return Math.max(0, 1 - d * d); }), sparks: 0.3, pal: BLUE_PAL };
+    f.ctx = document.createElement("canvas").getContext("2d"); f.ctx.canvas.width = f.ctx.canvas.height = 14; f.img = f.ctx.createImageData(14, 14);
+    for (let i = 0; i < 28; i++) stepFire(f);
+    const g = cv.getContext("2d");
+    const glyph = new Image(), svg = icon(page || "other"); svg.setAttribute("width", "24"); svg.setAttribute("height", "24"); svg.setAttribute("stroke", "#fff"); svg.setAttribute("stroke-width", "2.2");
+    glyph.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    const paint = () => {
+      stepFire(f); drawFire(f);
+      g.clearRect(0, 0, 32, 32); g.save(); g.beginPath(); g.roundRect(0, 0, 32, 32, 8); g.clip();
+      const bg = g.createLinearGradient(0, 0, 0, 32); bg.addColorStop(0, "#2c2a33"); bg.addColorStop(1, "#16151b"); g.fillStyle = bg; g.fillRect(0, 0, 32, 32);
+      g.imageSmoothingEnabled = false; g.drawImage(f.ctx.canvas, 0, 0, 14, 14, 0, 0, 32, 32); g.restore();
+      if (glyph.complete && glyph.naturalWidth) { g.shadowColor = "rgba(4, 16, 60, .8)"; g.shadowBlur = 2; g.shadowOffsetY = 1; g.drawImage(glyph, 7, 7, 18, 18); g.shadowColor = "transparent"; }
+      link.href = cv.toDataURL("image/png");
+    };
     paint(); if (!calm()) favTimer = setInterval(paint, 180);
   }
   const setChipTime = (t) => { if (chipEl && chipEl.__when) { const s = ` · ${Math.floor(t)} s`; if (chipEl.__when.textContent !== s) chipEl.__when.textContent = s; } };

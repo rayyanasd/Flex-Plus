@@ -85,6 +85,7 @@ listeners.push(async (msg) => {
   }
   if (msg.sessionId === session && msg.method === "Runtime.consoleAPICalled") {
     const t = msg.params.args.map((a) => a.value ?? a.description).join(" ");
+    if (/^FXT fav: data:image\/png;base64,/.test(t)) { writeFileSync(join(outDir, "n-favicon.png"), Buffer.from(t.split(",")[1], "base64")); return; }
     if (/^FXT /.test(t)) { log.push(t.slice(4)); return; }
     if (/Flex\+/.test(t)) errors.push("CONSOLE " + t);
   }
@@ -307,7 +308,7 @@ if (plan === "v115") {
   const copyState = `JSON.stringify({ url: location.pathname, title: document.title, chip: (document.querySelector('.fx-saved-chip') || {}).innerText, fav: !!document.getElementById('fx-fav'), nav: document.getElementById('fx-nav')?.className, ss: sessionStorage.getItem('fxFromCopy'), head: document.querySelector('.fx-page-title')?.textContent, mark: window.__mark })`;
   slowMs = 9000;
   await at([[1300, Q("loader", `document.getElementById('fx-nav')?.innerText.replace(/\\n/g, ' / ') || 'none'`)],
-    [1600, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }))`], [2600, Q("copy view", copyState)]], "/Student/StudentMarks?semid=20263");
+    [1600, `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }))`], [2600, Q("copy view", copyState)], [2700, Q("fav", `document.getElementById('fx-fav').href`)]], "/Student/StudentMarks?semid=20263");
   await sleep(1450); await shot("n-loader");
   await sleep(1400); await shot("n-copy"); await shot("n-copy-full", true);
   for (let i = 0; i < 40 && !(await ev(`document.querySelector('.fx-saved-fresh') ? 1 : 0`)); i++) await sleep(250);
@@ -318,18 +319,18 @@ if (plan === "v115") {
   log.push("loop check (page loads in 6 s idle): " + JSON.stringify(Object.fromEntries(Object.keys(served).map((k) => [k, served[k] - (mid[k] || 0)]).filter(([, v]) => v))) + " | during: " + JSON.stringify(Object.fromEntries(Object.keys(mid).map((k) => [k, mid[k] - (before[k] || 0)]).filter(([, v]) => v))));
   // Stop: back to the page you were on, and nothing loads afterwards.
   slowMs = 7000;
-  await at([[1000, `document.querySelector('.fx-nav-main').click()`], [1800, Q("copy 2", copyState)], [2000, `document.querySelector('.fx-saved-x').click()`],
+  await at([[1000, `document.querySelector('#fx-nav .fx-pill-primary').click()`], [1800, Q("copy 2", copyState)], [2000, `document.querySelector('.fx-saved-x').click()`],
     [2500, Q("after stop", copyState)], [10000, Q("8 s after stop", copyState)]], "/Student/StudentAttendance?semid=20263");
   await sleep(2000); await shot("n-copy-att");
   await sleep(9000); slowMs = 0;
   log.push("still here: " + await ev(`location.pathname + " mark " + (window.__mark || 0)`));
   // Light and mobile looks of the loader and the note.
   await setStore({ theme: "light" }); await go(BASE + PAGES.attendance, 2500);
-  slowMs = 6000; await at([[1100, `document.querySelector('.fx-nav-main').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-light");
+  slowMs = 6000; await at([[1100, `document.querySelector('#fx-nav .fx-pill-primary').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-light");
   await sleep(1000); await shot("n-copy-light");
   await sleep(6500); slowMs = 0; await setStore({ theme: "dark" });
   await vp(390, 844, true); await go(BASE + PAGES.home, 2500);
-  slowMs = 6000; await at([[1100, `document.querySelector('.fx-nav-main').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-mobile");
+  slowMs = 6000; await at([[1100, `document.querySelector('#fx-nav .fx-pill-primary').click()`]], "/Student/StudentMarks?semid=20263"); await sleep(1000); await shot("n-loader-mobile");
   await sleep(1000); await shot("n-copy-mobile");
   await sleep(6500); slowMs = 0;
 }
